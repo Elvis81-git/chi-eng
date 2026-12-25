@@ -8,6 +8,7 @@ let gameState = {
     bookContent: '', // 實際比對用文章內容 (包含換行 \n)
     totalTime: 300,  // 測驗時間 (秒)
     timeLeft: 300,
+    startTimestamp: 0, // 毫秒級開始時間，讓提前結束也能精準計算打字速度
     timerId: null,
     beginnerMode: true,
     showKeyboard: true,
@@ -251,6 +252,7 @@ function startGame() {
     
     gameState.totalTime = minutes * 60;
     gameState.timeLeft = gameState.totalTime;
+    gameState.startTimestamp = Date.now();
     
     // 初始化統計
     gameState.isPlaying = true;
@@ -356,9 +358,11 @@ function updateStatusBar() {
     const s = Math.floor(gameState.timeLeft % 60);
     document.getElementById('stat-time').textContent = `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
     
-    // 實際經過時間 (分鐘)
-    let timeElapsedMin = (gameState.totalTime - gameState.timeLeft) / 60;
-    if (timeElapsedMin <= 0.01) timeElapsedMin = 0.01;
+    // 實際經過時間 (分鐘，使用毫秒級計時避免剛開始或提前結束計算失準)
+    let elapsedSec = gameState.startTimestamp
+        ? Math.max(1, (Date.now() - gameState.startTimestamp) / 1000)
+        : Math.max(1, gameState.totalTime - gameState.timeLeft);
+    let timeElapsedMin = elapsedSec / 60;
     
     const inputBox = document.getElementById('typing-input-box');
     const inputVal = normalizeBeginnerInput(inputBox.value);
@@ -398,7 +402,9 @@ function updateStatusBar() {
             rawErrors += (inputVal.length - srcVal.length);
         }
         
-        let wpm = Math.round(((inputVal.length - rawErrors * 50) / 5) / timeElapsedMin);
+        // 英文即時速度 (WPM)：新手模式每錯扣 5 擊 (1 單字)，檢定模式維持 TQC 每錯扣 50 擊
+        let penaltyPerErr = gameState.beginnerMode ? 5 : 50;
+        let wpm = Math.round(((inputVal.length - rawErrors * penaltyPerErr) / 5) / timeElapsedMin);
         if (wpm < 0) wpm = 0;
         
         document.getElementById('stat-speed').textContent = `${wpm} WPM`;
@@ -497,67 +503,82 @@ function alignChineseGlobal(source, input) {
         }
     }
     
-    // 回溯重建全局對齊路徑
-    let i = M, j = N;
+    // 半全局前綴對齊 (Semi-Global Prefix Alignment)：
+    // 提前結束時，後方尚未輸入的原稿不應計為漏打錯誤；尋找令 dp[i][N] 最小的最短原稿前綴 bestI
+    let bestI = 0;
+    let bestScore = Infinity;
+    for (let k = 0; k <= M; k++) {
+        if (dp[k][N] < bestScore) {
+            bestScore = dp[k][N];
+            bestI = k;
+        }
+    }
+
+    // 從 (bestI, N) 回溯重建實際已打區段的最佳對齊路徑
+    let i = bestI, j = N;
     let path = [];
     
     while (i > 0 || j > 0) {
-        if (i > 0 && j > 0 && source[i-1] === input[j-1]) {
+        let score = dp[i][j];
+
+        // 精準比對：必須同時滿足字元相同且符合 DP 最佳路徑，避免誤跳到錯誤位置
+        if (i > 0 && j > 0 && source[i-1] === input[j-1] && score === dp[i-1][j-1]) {
             path.push({ type: 'match', srcChar: source[i-1], inpChar: input[j-1] });
             i--;
             j--;
-        } else {
-            let score = dp[i][j];
-            
-            // 顛倒字
-            if (i > 1 && j > 1 && source[i-1] === input[j-2] && source[i-2] === input[j-1] && score === dp[i-2][j-2] + 1) {
-                // 將顛倒的兩字拆為一個 trans 標誌放入路徑，並對應兩個原稿字元
-                path.push({ type: 'trans', srcChar: source[i-2] + source[i-1], inpChar: input[j-2] + input[j-1] });
-                i -= 2;
-                j -= 2;
-                continue;
-            }
-            
-            // 漏打字 (Deletion)
-            if (i > 0 && score === dp[i-1][j] + 1) {
-                path.push({ type: 'del', srcChar: source[i-1], inpChar: "" });
-                i--;
-                continue;
-            }
-            
-            // 多打字 (Insertion)
-            if (j > 0 && score === dp[i][j-1] + 1) {
-                path.push({ type: 'ins', srcChar: "", inpChar: input[j-1] });
-                j--;
-                continue;
-            }
-            
-            // 錯打字 (Substitution)
-            if (i > 0 && j > 0 && score === dp[i-1][j-1] + 1) {
-                path.push({ type: 'sub', srcChar: source[i-1], inpChar: input[j-1] });
-                i--;
-                j--;
-                continue;
-            }
-            
-            // Fallback
-            if (i > 0) {
-                path.push({ type: 'del', srcChar: source[i-1], inpChar: "" });
-                i--;
-            } else if (j > 0) {
-                path.push({ type: 'ins', srcChar: "", inpChar: input[j-1] });
-                j--;
-            }
+            continue;
+        }
+
+        // 顛倒字
+        if (i > 1 && j > 1 && source[i-1] === input[j-2] && source[i-2] === input[j-1] && score === dp[i-2][j-2] + 1) {
+            path.push({ type: 'trans', srcChar: source[i-2] + source[i-1], inpChar: input[j-2] + input[j-1] });
+            i -= 2;
+            j -= 2;
+            continue;
+        }
+
+        // 錯打字 (Substitution)
+        if (i > 0 && j > 0 && score === dp[i-1][j-1] + 1) {
+            path.push({ type: 'sub', srcChar: source[i-1], inpChar: input[j-1] });
+            i--;
+            j--;
+            continue;
+        }
+
+        // 漏打字 (Deletion)
+        if (i > 0 && score === dp[i-1][j] + 1) {
+            path.push({ type: 'del', srcChar: source[i-1], inpChar: "" });
+            i--;
+            continue;
+        }
+
+        // 多打字 (Insertion)
+        if (j > 0 && score === dp[i][j-1] + 1) {
+            path.push({ type: 'ins', srcChar: "", inpChar: input[j-1] });
+            j--;
+            continue;
+        }
+
+        // Fallback
+        if (i > 0) {
+            path.push({ type: 'del', srcChar: source[i-1], inpChar: "" });
+            i--;
+        } else if (j > 0) {
+            path.push({ type: 'ins', srcChar: "", inpChar: input[j-1] });
+            j--;
         }
     }
     
     path.reverse();
-    
-    // 將末端連續未輸入的 del 字元標記為 untyped
+
+    // 將末端連續未輸入的 del 轉為 untyped，並把 bestI 之後剩餘未打到的原稿全部標為 untyped
     let k = path.length - 1;
     while (k >= 0 && path[k].type === 'del') {
         path[k].type = 'untyped';
         k--;
+    }
+    for (let rem = bestI; rem < M; rem++) {
+        path.push({ type: 'untyped', srcChar: source[rem], inpChar: "" });
     }
     
     return path;
@@ -588,45 +609,56 @@ function alignEnglishWords(sourceText, inputText) {
         }
     }
     
-    let i = M, j = N;
+    // 半全局前綴對齊：尋找令 dp[i][N] 最小的最短原稿單字前綴 bestI，避免提前結束被誤判大量漏字
+    let bestI = 0;
+    let bestScore = Infinity;
+    for (let k = 0; k <= M; k++) {
+        if (dp[k][N] < bestScore) {
+            bestScore = dp[k][N];
+            bestI = k;
+        }
+    }
+
+    let i = bestI, j = N;
     let path = [];
     
     while (i > 0 || j > 0) {
-        if (i > 0 && j > 0 && sourceWords[i-1].trim() === inputWords[j-1].trim()) {
+        let score = dp[i][j];
+        if (i > 0 && j > 0 && sourceWords[i-1].trim() === inputWords[j-1].trim() && score === dp[i-1][j-1]) {
             path.push({ type: 'match', word: sourceWords[i-1] });
             i--;
             j--;
+        } else if (i > 0 && j > 0 && score === dp[i-1][j-1] + 1) {
+            path.push({ type: 'sub', orig: sourceWords[i-1], input: inputWords[j-1] });
+            i--;
+            j--;
+        } else if (i > 0 && score === dp[i-1][j] + 1) {
+            path.push({ type: 'del', word: sourceWords[i-1] });
+            i--;
+        } else if (j > 0 && score === dp[i][j-1] + 1) {
+            path.push({ type: 'ins', word: inputWords[j-1] });
+            j--;
         } else {
-            let score = dp[i][j];
-            if (i > 0 && score === dp[i-1][j] + 1) {
+            if (i > 0) {
                 path.push({ type: 'del', word: sourceWords[i-1] });
                 i--;
-            } else if (j > 0 && score === dp[i][j-1] + 1) {
+            } else if (j > 0) {
                 path.push({ type: 'ins', word: inputWords[j-1] });
                 j--;
-            } else if (i > 0 && j > 0 && score === dp[i-1][j-1] + 1) {
-                path.push({ type: 'sub', orig: sourceWords[i-1], input: inputWords[j-1] });
-                i--;
-                j--;
-            } else {
-                if (i > 0) {
-                    path.push({ type: 'del', word: sourceWords[i-1] });
-                    i--;
-                } else if (j > 0) {
-                    path.push({ type: 'ins', word: inputWords[j-1] });
-                    j--;
-                }
             }
         }
     }
     
     path.reverse();
     
-    // 將末端連續未輸入的 del 單字標記為 untyped
+    // 將末端連續未輸入的 del 標記為 untyped，並補上 bestI 之後未輸入的原稿單字
     let k = path.length - 1;
     while (k >= 0 && path[k].type === 'del') {
         path[k].type = 'untyped';
         k--;
+    }
+    for (let rem = bestI; rem < M; rem++) {
+        path.push({ type: 'untyped', word: sourceWords[rem] });
     }
     
     let errors = 0;
@@ -663,12 +695,14 @@ function calculateAndShowResults() {
     document.getElementById('status-section').classList.add('hidden');
     document.getElementById('settings-section').classList.remove('hidden');
     
-    // 計算測驗實際時間 (分鐘)
-    let timeElapsedSec = gameState.totalTime - gameState.timeLeft;
-    if (timeElapsedSec <= 1) timeElapsedSec = 1;
+    // 計算測驗實際時間 (毫秒級，確保提前結束也能精準計算每分鐘打字速度)
+    let timeElapsedSec = gameState.startTimestamp
+        ? Math.min(gameState.totalTime, (Date.now() - gameState.startTimestamp) / 1000)
+        : (gameState.totalTime - gameState.timeLeft);
+    if (timeElapsedSec < 1) timeElapsedSec = 1;
     let timeElapsedMin = timeElapsedSec / 60;
     
-    document.getElementById('res-duration').textContent = timeElapsedMin.toFixed(2);
+    document.getElementById('res-duration').textContent = `${timeElapsedMin.toFixed(2)} 分鐘（實際 ${Math.round(timeElapsedSec)} 秒）`;
     document.getElementById('res-book-name').textContent = gameState.bookName;
     
     const compareBox = document.getElementById('compare-result-box');
@@ -783,9 +817,11 @@ function calculateAndShowResults() {
         compareBox.innerHTML = res.alignedHtml;
         
         let totalKeys = finalInputText.length;
-        let penalty = res.errors * 50;
+        // 新手模式每錯扣 5 擊 (1 單字)，避免提前結束或只錯 1 字就把 WPM 扣到 0；關閉新手模式時維持 TQC 每錯扣 50 擊
+        let penaltyPerErr = gameState.beginnerMode ? 5 : 50;
+        let penalty = res.errors * penaltyPerErr;
         
-        // WPM = (總擊數 - 錯誤次數*50) / 5 / 測驗時間
+        // WPM = (總擊數 - 扣除擊數) / 5 / 測驗時間
         let wpm = ((totalKeys - penalty) / 5) / timeElapsedMin;
         if (isNaN(wpm) || !isFinite(wpm) || wpm < 0) {
             wpm = 0.0;
@@ -794,7 +830,7 @@ function calculateAndShowResults() {
         document.getElementById('res-en-wpm').textContent = wpm.toFixed(1);
         document.getElementById('res-en-keys').textContent = totalKeys;
         document.getElementById('res-en-errors').textContent = res.errors;
-        document.getElementById('res-en-penalty').textContent = penalty;
+        document.getElementById('res-en-penalty').textContent = `${penalty} (${gameState.beginnerMode ? '新手×5' : '檢定×50'})`;
 
         saveProgressHistory('en', Number(wpm.toFixed(1)), res.errors, gameState.bookName);
     }
