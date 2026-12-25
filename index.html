@@ -19,6 +19,14 @@
         <header>
             <h1 class="logo-title"><i class="fa-solid fa-keyboard text-glow"></i> TypeQuest</h1>
             <p class="subtitle">專業級中英文打字練習與評測系統</p>
+            <div class="header-actions">
+                <button type="button" class="btn-leaderboard" onclick="openLeaderboardModal()">
+                    <i class="fa-solid fa-trophy"></i> 英雄排行榜 (Top 10)
+                </button>
+                <a href="leaderboard.html" class="btn-hub-link">
+                    <i class="fa-solid fa-ranking-star"></i> 三合一總榜（中英打・統測・會考）
+                </a>
+            </div>
         </header>
 
         <!-- 主面板 -->
@@ -214,6 +222,26 @@
                         <span class="info-tag"><i class="fa-solid fa-file-lines"></i> 題庫: <span id="res-book-name">未指定</span></span>
                     </div>
 
+                    <!-- 🏆 排行榜登錄區（完成整篇打字 或 滿 10 分鐘 才解鎖輸入大名上榜） -->
+                    <div id="leaderboard-submit-box" class="lb-submit-box hidden">
+                        <div class="lb-submit-header">
+                            <span><i class="fa-solid fa-trophy"></i> 恭喜達成上榜資格！輸入大名登錄前 10 名英雄榜</span>
+                            <span id="lb-qualify-badge" class="lb-qualify-pill">完打認證</span>
+                        </div>
+                        <div class="lb-submit-form">
+                            <input type="text" id="lb-class-input" placeholder="班級/座號（選填，例：資一甲 08）" maxlength="20">
+                            <input type="text" id="lb-name-input" placeholder="請輸入您的大名（必填）" maxlength="20">
+                            <button type="button" id="btn-submit-lb" class="btn-primary" onclick="submitToLeaderboard()">
+                                <i class="fa-solid fa-paper-plane"></i> 送出上榜
+                            </button>
+                        </div>
+                        <div id="lb-submit-status" class="lb-submit-status hidden"></div>
+                    </div>
+                    <div id="leaderboard-locked-box" class="lb-locked-box hidden">
+                        <i class="fa-solid fa-lock"></i>
+                        <span id="lb-locked-reason">上榜條件：需「打完整篇文章」或「完成 10 分鐘測驗」後，才會解鎖輸入大名上榜（前 10 名）！</span>
+                    </div>
+
                     <!-- 詳細比對結果 -->
                     <div class="compare-details-container">
                         <h3><i class="fa-solid fa-magnifying-glass-chart"></i> 輸入比對詳細結果</h3>
@@ -231,8 +259,48 @@
                     </div>
                 </div>
                 <div class="modal-footer">
+                    <button class="btn-leaderboard" onclick="openLeaderboardModal()"><i class="fa-solid fa-trophy"></i> 查看英雄榜</button>
                     <button class="btn-primary" onclick="restartGame()"><i class="fa-solid fa-arrows-rotate"></i> 重新測驗</button>
                     <button class="btn-secondary" onclick="closeResultModal()"><i class="fa-solid fa-xmark"></i> 關閉報告</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 🏆 英雄排行榜 Modal (前 10 名) -->
+        <div id="leaderboard-modal" class="modal-overlay hidden">
+            <div class="modal-content glass-panel lb-modal-content">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-trophy text-glow"></i> TypeQuest 打字英雄榜（前 10 名）</h2>
+                    <button class="close-btn" onclick="closeLeaderboardModal()">&times;</button>
+                </div>
+                <div class="modal-body lb-modal-body">
+                    <div class="lb-toolbar">
+                        <div class="lb-mode-tabs">
+                            <button type="button" id="lb-tab-zh" class="lb-tab active" onclick="switchLeaderboardMode('zh')">🇨🇳 中文打字 Top 10</button>
+                            <button type="button" id="lb-tab-en" class="lb-tab" onclick="switchLeaderboardMode('en')">🇬🇧 英文打字 Top 10</button>
+                        </div>
+                        <div class="lb-filter-row">
+                            <select id="lb-book-filter" onchange="renderLeaderboardTable()">
+                                <option value="all">全部題庫（綜合最高速）</option>
+                            </select>
+                            <button type="button" id="btn-refresh-lb" class="btn-secondary lb-refresh-btn" onclick="fetchLeaderboard(true)">
+                                <i class="fa-solid fa-rotate"></i> 重新整理
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="lb-cloud-notice" class="lb-cloud-notice hidden"></div>
+                    <div id="lb-table-container" class="lb-table-container">
+                        <p class="lb-empty">正在載入排行榜...</p>
+                    </div>
+                    <div class="lb-footnote">
+                        <span>📌 上榜資格：完成整篇文章打字 或 測驗滿 10 分鐘（中文錯誤率需 &lt; 10%），每人同類別取個人最高速。</span>
+                        <span id="lb-updated-at"></span>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <a href="leaderboard.html" class="btn-hub-link"><i class="fa-solid fa-ranking-star"></i> 前往三合一總榜</a>
+                    <button class="btn-secondary" onclick="closeLeaderboardModal()">關閉</button>
                 </div>
             </div>
         </div>

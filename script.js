@@ -1,3 +1,10 @@
+// ============================================================
+// 【Google 試算表排行榜設定】
+// 請將「中英打排行榜」試算表部署 Code.gs 後取得的網頁應用程式網址貼於下方
+// ============================================================
+const GAS_URL = "在此填入部署後的網址";
+const LOCAL_LB_KEY = "typequest_local_leaderboard_v1";
+
 // 全域狀態
 let gameState = {
     isPlaying: false,
@@ -13,9 +20,19 @@ let gameState = {
     beginnerMode: true,
     showKeyboard: true,
     isComposing: false, // 中文注音/拼音組字中鎖定，避免誤閃紅字
+    completedFullText: false,
+    lastResultForLeaderboard: null,
+    leaderboardSubmitted: false,
     
     // 即時統計
     totalKeys: 0,    // 總輸入擊數/字數
+};
+
+let leaderboardState = {
+    mode: 'zh',
+    data: null,
+    isLoading: false,
+    source: 'cloud'
 };
 
 // 網頁載入時初始化
@@ -257,6 +274,9 @@ function startGame() {
     // 初始化統計
     gameState.isPlaying = true;
     gameState.totalKeys = 0;
+    gameState.completedFullText = false;
+    gameState.lastResultForLeaderboard = null;
+    gameState.leaderboardSubmitted = false;
     
     // UI 控制
     document.getElementById('settings-section').classList.add('hidden');
@@ -294,14 +314,15 @@ function tick() {
 }
 
 // 結束測驗
-function stopGame(userStopped) {
+function stopGame(userStopped, completedAll = false) {
     if (!gameState.isPlaying) return;
     
     clearInterval(gameState.timerId);
     gameState.isPlaying = false;
+    gameState.completedFullText = Boolean(completedAll);
     
     // 計算成績並彈出 Modal
-    calculateAndShowResults();
+    calculateAndShowResults(Boolean(userStopped));
 }
 
 // 重新開始
@@ -343,9 +364,9 @@ function handleTyping() {
     const nextChar = inputVal.length < srcVal.length ? srcVal[inputVal.length] : '';
     updateKeyboardHighlight(nextChar);
     
-    // 若全部打完，自動結束
-    if (inputVal.length >= srcVal.length) {
-        stopGame(false);
+    // 若全部打完，自動結束並標記為「完成整篇打字」
+    if (inputVal.length >= srcVal.length && srcVal.length > 0) {
+        stopGame(false, true);
     }
     
     updateStatusBar();
@@ -689,7 +710,7 @@ function alignEnglishWords(sourceText, inputText) {
 /* ==========================================
    計算成績並顯示結果 Modal
    ========================================== */
-function calculateAndShowResults() {
+function calculateAndShowResults(userStopped = false) {
     // 隱藏打字區與狀態列，回到初始
     document.getElementById('typing-area').classList.add('hidden');
     document.getElementById('status-section').classList.add('hidden');
@@ -807,6 +828,17 @@ function calculateAndShowResults() {
         document.getElementById('break-trans').textContent = totalTrans;
 
         saveProgressHistory('zh', Number(avgSpeed.toFixed(1)), Number((errRate * 100).toFixed(1)), gameState.bookName);
+        prepareLeaderboardEligibility({
+            mode: 'zh',
+            book_name: gameState.bookName,
+            speed: Number(avgSpeed.toFixed(1)),
+            error_rate: Number((errRate * 100).toFixed(1)),
+            errors: totalErrors,
+            duration_sec: Math.round(timeElapsedSec),
+            isPass: isPass,
+            completedFull: gameState.completedFullText || (finalInputText.length >= gameState.bookContent.length && gameState.bookContent.length > 0),
+            reachedTenMin: (timeElapsedSec >= 599) || (!userStopped && gameState.totalTime >= 600 && gameState.timeLeft <= 0)
+        });
         
     } else {
         // 英文結算
@@ -833,6 +865,17 @@ function calculateAndShowResults() {
         document.getElementById('res-en-penalty').textContent = `${penalty} (${gameState.beginnerMode ? '新手×5' : '檢定×50'})`;
 
         saveProgressHistory('en', Number(wpm.toFixed(1)), res.errors, gameState.bookName);
+        prepareLeaderboardEligibility({
+            mode: 'en',
+            book_name: gameState.bookName,
+            speed: Number(wpm.toFixed(1)),
+            error_rate: 0,
+            errors: res.errors,
+            duration_sec: Math.round(timeElapsedSec),
+            isPass: wpm > 0,
+            completedFull: gameState.completedFullText || (finalInputText.length >= gameState.bookContent.length && gameState.bookContent.length > 0),
+            reachedTenMin: (timeElapsedSec >= 599) || (!userStopped && gameState.totalTime >= 600 && gameState.timeLeft <= 0)
+        });
     }
     
     // 顯示 Modal
@@ -1136,4 +1179,349 @@ function renderProgressSummary() {
     } catch (e) {
         el.textContent = '📈 練習紀錄功能就緒';
     }
+}
+
+/* ==========================================
+   🏆 Google 試算表英雄排行榜（完成整篇打字 或 滿 10 分鐘上榜・前 10 名）
+   ========================================== */
+function isGasConfigured() {
+    return Boolean(GAS_URL && GAS_URL !== "在此填入部署後的網址" && GAS_URL.startsWith("http"));
+}
+
+async function callTypingGas(payload) {
+    if (!isGasConfigured()) throw new Error("尚未設定 GAS_URL");
+    const res = await fetch(GAS_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload)
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+}
+
+function prepareLeaderboardEligibility(info) {
+    const submitBox = document.getElementById('leaderboard-submit-box');
+    const lockedBox = document.getElementById('leaderboard-locked-box');
+    const lockedReason = document.getElementById('lb-locked-reason');
+    const badgeEl = document.getElementById('lb-qualify-badge');
+    const statusEl = document.getElementById('lb-submit-status');
+    const btn = document.getElementById('btn-submit-lb');
+    if (!submitBox || !lockedBox) return;
+
+    statusEl.classList.add('hidden');
+    statusEl.textContent = '';
+    if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> 送出上榜';
+    }
+
+    const qualifyReason = info.completedFull ? 'completed' : (info.reachedTenMin ? '10min' : '');
+    const canSubmit = Boolean(qualifyReason) && info.speed > 0 && (info.mode !== 'zh' || info.isPass);
+
+    if (canSubmit) {
+        gameState.lastResultForLeaderboard = {
+            ...info,
+            qualify_reason: qualifyReason
+        };
+        submitBox.classList.remove('hidden');
+        lockedBox.classList.add('hidden');
+        if (badgeEl) {
+            badgeEl.textContent = qualifyReason === 'completed' ? '✅ 完成整篇認證' : '⏱️ 滿 10 分鐘認證';
+        }
+        // 自動帶入上次輸入過的大名與班級
+        try {
+            const savedName = localStorage.getItem('typequest_student_name') || '';
+            const savedCls = localStorage.getItem('typequest_student_class') || '';
+            const nameInput = document.getElementById('lb-name-input');
+            const clsInput = document.getElementById('lb-class-input');
+            if (nameInput && !nameInput.value && savedName) nameInput.value = savedName;
+            if (clsInput && !clsInput.value && savedCls) clsInput.value = savedCls;
+        } catch (e) {}
+    } else {
+        gameState.lastResultForLeaderboard = null;
+        submitBox.classList.add('hidden');
+        lockedBox.classList.remove('hidden');
+        if (lockedReason) {
+            if (!qualifyReason) {
+                lockedReason.textContent = '上榜條件：需「打完整篇文章」或「完成 10 分鐘測驗」後，才能輸入大名登錄英雄榜（前 10 名）！';
+            } else if (info.mode === 'zh' && !info.isPass) {
+                lockedReason.textContent = '中文模式錯誤率需低於 10% 才符合上榜資格，放慢速度減少錯字再挑戰一次！';
+            } else {
+                lockedReason.textContent = '有效打字速度需大於 0 才能登錄英雄榜喔！';
+            }
+        }
+    }
+}
+
+function saveLocalLeaderboardEntry(entry) {
+    let rows = [];
+    try {
+        rows = JSON.parse(localStorage.getItem(LOCAL_LB_KEY) || '[]');
+    } catch (e) { rows = []; }
+    rows.push(entry);
+    try {
+        localStorage.setItem(LOCAL_LB_KEY, JSON.stringify(rows.slice(-200)));
+    } catch (e) {}
+    return buildLocalLeaderboardObject(rows);
+}
+
+function buildLocalLeaderboardObject(rows) {
+    const modeBest = { zh: {}, en: {} };
+    const bookBest = {};
+    const isBetter = (a, b) => (a.speed !== b.speed ? a.speed > b.speed : (a.error_rate !== b.error_rate ? a.error_rate < b.error_rate : a.timestamp < b.timestamp));
+    const cmp = (a, b) => (b.speed !== a.speed ? b.speed - a.speed : (a.error_rate !== b.error_rate ? a.error_rate - b.error_rate : (a.timestamp < b.timestamp ? -1 : 1)));
+
+    rows.forEach(r => {
+        const m = r.mode === 'en' ? 'en' : 'zh';
+        const sk = `${r.class_info || ''}|${r.name}`.toLowerCase();
+        if (!modeBest[m][sk] || isBetter(r, modeBest[m][sk])) modeBest[m][sk] = r;
+        const bk = `${m}::${r.book_name}`;
+        if (!bookBest[bk]) bookBest[bk] = {};
+        if (!bookBest[bk][sk] || isBetter(r, bookBest[bk][sk])) bookBest[bk][sk] = r;
+    });
+
+    const top10 = (obj) => Object.values(obj).sort(cmp).slice(0, 10);
+    const byBook = {};
+    const books = [];
+    Object.keys(bookBest).sort().forEach(bk => {
+        const list = top10(bookBest[bk]);
+        if (list.length) {
+            byBook[bk] = list;
+            books.push({ key: bk, mode: list[0].mode, book_name: list[0].book_name, count: Object.keys(bookBest[bk]).length });
+        }
+    });
+
+    return {
+        status: 'success',
+        updatedAt: new Date().toLocaleString('zh-TW', { hour12: false }),
+        byMode: { zh: top10(modeBest.zh), en: top10(modeBest.en) },
+        byBook,
+        books
+    };
+}
+
+async function submitToLeaderboard() {
+    if (gameState.leaderboardSubmitted || !gameState.lastResultForLeaderboard) return;
+    const nameInput = document.getElementById('lb-name-input');
+    const clsInput = document.getElementById('lb-class-input');
+    const statusEl = document.getElementById('lb-submit-status');
+    const btn = document.getElementById('btn-submit-lb');
+
+    const name = (nameInput ? nameInput.value : '').trim();
+    const classInfo = (clsInput ? clsInput.value : '').trim();
+    if (!name) {
+        statusEl.textContent = '⚠️ 請先輸入您的大名再送出！';
+        statusEl.className = 'lb-submit-status err';
+        statusEl.classList.remove('hidden');
+        if (nameInput) nameInput.focus();
+        return;
+    }
+
+    try {
+        localStorage.setItem('typequest_student_name', name);
+        localStorage.setItem('typequest_student_class', classInfo);
+    } catch (e) {}
+
+    const r = gameState.lastResultForLeaderboard;
+    const payload = {
+        action: 'saveTypingScore',
+        name: name,
+        class_info: classInfo,
+        mode: r.mode,
+        book_name: r.book_name,
+        speed: r.speed,
+        error_rate: r.error_rate,
+        errors: r.errors,
+        duration_sec: r.duration_sec,
+        qualify_reason: r.qualify_reason
+    };
+
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 登錄中...';
+    statusEl.classList.add('hidden');
+
+    if (!isGasConfigured()) {
+        const localBoard = saveLocalLeaderboardEntry({
+            ...payload,
+            timestamp: new Date().toLocaleString('zh-TW', { hour12: false })
+        });
+        leaderboardState.data = localBoard;
+        leaderboardState.source = 'local';
+        gameState.leaderboardSubmitted = true;
+        btn.innerHTML = '<i class="fa-solid fa-check"></i> 已登錄（本機）';
+        statusEl.textContent = '✅ 已暫存至本機排行榜（尚未填入雲端 GAS_URL，貼上部署網址後即同步全班雲端榜單）！';
+        statusEl.className = 'lb-submit-status ok';
+        statusEl.classList.remove('hidden');
+        return;
+    }
+
+    try {
+        const res = await callTypingGas(payload);
+        if (res.status !== 'success') throw new Error(res.message || '寫入失敗');
+        gameState.leaderboardSubmitted = true;
+        if (res.leaderboard) {
+            leaderboardState.data = res.leaderboard;
+            leaderboardState.source = 'cloud';
+        }
+        btn.innerHTML = '<i class="fa-solid fa-check"></i> 已成功上榜';
+        const rankMsg = res.inTop10
+            ? `🎉 恭喜【${name}】榮登前 10 名英雄榜第 ${res.rank} 名！`
+            : `✅ 成績已紀錄至雲端試算表！繼續加油衝進前 10 名！`;
+        statusEl.textContent = rankMsg;
+        statusEl.className = 'lb-submit-status ok';
+        statusEl.classList.remove('hidden');
+    } catch (err) {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> 重新送出';
+        statusEl.textContent = `❌ 雲端同步失敗：${err.message}`;
+        statusEl.className = 'lb-submit-status err';
+        statusEl.classList.remove('hidden');
+    }
+}
+
+function openLeaderboardModal() {
+    leaderboardState.mode = gameState.mode || 'zh';
+    document.getElementById('leaderboard-modal').classList.remove('hidden');
+    updateLeaderboardModeTabs();
+    fetchLeaderboard(false);
+}
+
+function closeLeaderboardModal() {
+    document.getElementById('leaderboard-modal').classList.add('hidden');
+}
+
+function switchLeaderboardMode(mode) {
+    leaderboardState.mode = mode === 'en' ? 'en' : 'zh';
+    updateLeaderboardModeTabs();
+    populateLeaderboardBookFilter();
+    renderLeaderboardTable();
+}
+
+function updateLeaderboardModeTabs() {
+    const tZh = document.getElementById('lb-tab-zh');
+    const tEn = document.getElementById('lb-tab-en');
+    if (tZh) tZh.classList.toggle('active', leaderboardState.mode === 'zh');
+    if (tEn) tEn.classList.toggle('active', leaderboardState.mode === 'en');
+}
+
+async function fetchLeaderboard(force = false) {
+    const container = document.getElementById('lb-table-container');
+    const notice = document.getElementById('lb-cloud-notice');
+    const refreshBtn = document.getElementById('btn-refresh-lb');
+
+    if (!isGasConfigured()) {
+        let rows = [];
+        try { rows = JSON.parse(localStorage.getItem(LOCAL_LB_KEY) || '[]'); } catch (e) {}
+        leaderboardState.data = buildLocalLeaderboardObject(rows);
+        leaderboardState.source = 'local';
+        if (notice) {
+            notice.textContent = '💡 目前顯示本機排行榜（請老師將「中英打排行榜」Apps Script 網址貼入 script.js 的 GAS_URL 即啟用全班雲端同步）';
+            notice.classList.remove('hidden');
+        }
+        populateLeaderboardBookFilter();
+        renderLeaderboardTable();
+        return;
+    }
+
+    if (notice) notice.classList.add('hidden');
+    if (!force && leaderboardState.data && leaderboardState.source === 'cloud') {
+        populateLeaderboardBookFilter();
+        renderLeaderboardTable();
+        return;
+    }
+
+    if (container) container.innerHTML = '<p class="lb-empty"><i class="fa-solid fa-spinner fa-spin"></i> 正在載入雲端英雄榜...</p>';
+    if (refreshBtn) refreshBtn.disabled = true;
+
+    try {
+        const res = await callTypingGas({ action: 'getLeaderboard' });
+        if (res.status !== 'success') throw new Error(res.message || '讀取失敗');
+        leaderboardState.data = res;
+        leaderboardState.source = 'cloud';
+        populateLeaderboardBookFilter();
+        renderLeaderboardTable();
+    } catch (err) {
+        if (container) {
+            container.innerHTML = `<p class="lb-empty">❌ 無法載入雲端排行榜：${escapeHtml(err.message)}</p>`;
+        }
+    } finally {
+        if (refreshBtn) refreshBtn.disabled = false;
+    }
+}
+
+function populateLeaderboardBookFilter() {
+    const sel = document.getElementById('lb-book-filter');
+    if (!sel) return;
+    const prev = sel.value;
+    sel.innerHTML = '<option value="all">全部題庫（綜合前 10 名）</option>';
+    const books = (leaderboardState.data && leaderboardState.data.books) || [];
+    books.filter(b => b.mode === leaderboardState.mode).forEach(b => {
+        const opt = document.createElement('option');
+        opt.value = b.key;
+        opt.textContent = `${b.book_name} (${b.count}人)`;
+        sel.appendChild(opt);
+    });
+    if (Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+}
+
+function renderLeaderboardTable() {
+    const container = document.getElementById('lb-table-container');
+    const updatedEl = document.getElementById('lb-updated-at');
+    const sel = document.getElementById('lb-book-filter');
+    if (!container) return;
+
+    const data = leaderboardState.data;
+    if (updatedEl) {
+        updatedEl.textContent = data && data.updatedAt ? `更新時間：${data.updatedAt}` : '';
+    }
+
+    const filterVal = sel ? sel.value : 'all';
+    const list = !data
+        ? []
+        : (filterVal === 'all'
+            ? ((data.byMode && data.byMode[leaderboardState.mode]) || [])
+            : ((data.byBook && data.byBook[filterVal]) || []));
+
+    if (!list.length) {
+        container.innerHTML = '<p class="lb-empty">🏆 目前還沒有上榜紀錄，快來成為第一位榜首吧！</p>';
+        return;
+    }
+
+    const unit = leaderboardState.mode === 'zh' ? '字/分' : 'WPM';
+    const medals = ['🥇', '🥈', '🥉'];
+
+    const rowsHtml = list.map((item, idx) => {
+        const rankLabel = idx < 3 ? `<span class="lb-medal">${medals[idx]}</span>` : `#${idx + 1}`;
+        const rowClass = idx < 3 ? `lb-top-${idx + 1}` : '';
+        const qualifyTag = item.qualify_reason === '10min' ? '滿10分' : '完打';
+        const displayName = item.class_info
+            ? `<span class="lb-cls">${escapeHtml(item.class_info)}</span> ${escapeHtml(item.name)}`
+            : escapeHtml(item.name);
+        const dateShort = String(item.timestamp || '').slice(0, 10);
+
+        return `
+            <tr class="${rowClass}">
+                <td class="lb-rank">${rankLabel}</td>
+                <td class="lb-name">${displayName}</td>
+                <td class="lb-speed"><strong>${Number(item.speed).toFixed(1)}</strong> <small>${unit}</small></td>
+                <td class="lb-book">${escapeHtml(item.book_name || '')}</td>
+                <td class="lb-meta"><span class="lb-qtag">${qualifyTag}</span> ${escapeHtml(dateShort)}</td>
+            </tr>
+        `;
+    }).join('');
+
+    container.innerHTML = `
+        <table class="lb-table">
+            <thead>
+                <tr>
+                    <th>名次</th>
+                    <th>大名</th>
+                    <th>最高速度</th>
+                    <th>題庫</th>
+                    <th>資格 / 日期</th>
+                </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+        </table>
+    `;
 }

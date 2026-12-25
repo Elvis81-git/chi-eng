@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🏆 校園三合一榮譽總排行榜｜中英打・統測・會考</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-border: rgba(148, 163, 184, 0.2);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --gold: #facc15;
+      --green: #34d399;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+      background: radial-gradient(circle at top, #1e293b 0%, #0f172a 65%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 20px 14px 48px;
+    }
+    .wrap { max-width: 980px; margin: 0 auto; }
+    header { text-align: center; margin-bottom: 22px; }
+    header h1 { font-size: clamp(1.5rem, 4vw, 2.2rem); font-weight: 900; letter-spacing: 0.5px; }
+    header p { color: var(--muted); margin-top: 6px; font-size: 0.95rem; }
+    .quick-links {
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 14px;
+    }
+    .quick-links a {
+      text-decoration: none; color: #e2e8f0; font-size: 0.86rem; font-weight: 700;
+      padding: 7px 14px; border-radius: 999px;
+      background: rgba(255,255,255,0.06); border: 1px solid var(--card-border);
+      transition: all 0.2s;
+    }
+    .quick-links a:hover { background: rgba(56,189,248,0.2); border-color: var(--accent); color: #fff; }
+    .main-tabs {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px;
+    }
+    .main-tab {
+      padding: 14px 10px; border-radius: 14px; border: 1.5px solid var(--card-border);
+      background: rgba(30, 41, 59, 0.75); color: var(--muted);
+      font-size: 1rem; font-weight: 800; cursor: pointer; transition: all 0.2s;
+    }
+    .main-tab:hover { border-color: var(--accent); color: #fff; }
+    .main-tab.active {
+      background: linear-gradient(135deg, #2563eb, #0284c7);
+      border-color: #38bdf8; color: #fff;
+      box-shadow: 0 8px 22px rgba(2, 132, 199, 0.35);
+    }
+    .panel {
+      background: rgba(30, 41, 59, 0.85);
+      border: 1px solid var(--card-border);
+      border-radius: 18px;
+      padding: 20px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
+    }
+    .panel-top {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 10px; margin-bottom: 16px;
+    }
+    .panel-top h2 { font-size: 1.2rem; font-weight: 800; }
+    .btn {
+      padding: 8px 14px; border-radius: 10px; border: 1px solid var(--card-border);
+      background: rgba(255,255,255,0.08); color: #fff; font-weight: 700; font-size: 0.86rem;
+      cursor: pointer; transition: all 0.15s;
+    }
+    .btn:hover { background: rgba(56,189,248,0.25); border-color: var(--accent); }
+    .notice {
+      padding: 10px 14px; border-radius: 10px; margin-bottom: 14px;
+      background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(251, 191, 36, 0.45);
+      color: #fde68a; font-size: 0.86rem; line-height: 1.5;
+    }
+    .hidden { display: none !important; }
+    .champ-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+      gap: 10px; margin-bottom: 18px;
+    }
+    .champ-card {
+      text-align: left; padding: 12px 14px; border-radius: 12px;
+      border: 1.5px solid var(--card-border); background: rgba(15, 23, 42, 0.65);
+      color: #fff; cursor: pointer; transition: all 0.15s;
+    }
+    .champ-card:hover { transform: translateY(-2px); border-color: var(--accent); }
+    .champ-card.active { border-color: var(--gold); background: rgba(250, 204, 21, 0.12); }
+    .champ-sub { font-size: 0.84rem; color: var(--accent); font-weight: 700; margin-bottom: 4px; }
+    .champ-who { font-size: 1rem; font-weight: 800; }
+    .champ-score { font-size: 0.88rem; color: var(--green); font-weight: 800; margin-top: 3px; }
+    .champ-score small { color: var(--muted); font-weight: 500; }
+    .sub-controls {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; margin-bottom: 14px;
+    }
+    .sub-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+    .pill {
+      padding: 7px 14px; border-radius: 999px; border: 1px solid var(--card-border);
+      background: rgba(255,255,255,0.05); color: #cbd5e1; font-weight: 700; font-size: 0.85rem;
+      cursor: pointer;
+    }
+    .pill.active { background: #0284c7; border-color: #38bdf8; color: #fff; }
+    select {
+      padding: 8px 12px; border-radius: 10px; border: 1px solid var(--card-border);
+      background: #0f172a; color: #fff; font-size: 0.88rem; min-width: 210px;
+    }
+    .table-wrap { overflow-x: auto; border-radius: 12px; border: 1px solid var(--card-border); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    th, td { padding: 12px; border-bottom: 1px solid rgba(255,255,255,0.07); text-align: left; }
+    th { background: rgba(255,255,255,0.05); color: var(--muted); font-size: 0.82rem; }
+    tr.top1 { background: rgba(250, 204, 21, 0.13); }
+    tr.top2 { background: rgba(226, 232, 240, 0.07); }
+    tr.top3 { background: rgba(249, 115, 22, 0.1); }
+    .rank-cell { text-align: center; width: 68px; font-weight: 900; }
+    .score-cell { color: var(--green); font-weight: 800; white-space: nowrap; }
+    .empty { text-align: center; padding: 32px 14px; color: var(--muted); }
+    .foot { margin-top: 12px; font-size: 0.8rem; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+    @media (max-width: 600px) {
+      .main-tabs { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>🏆 校園三合一榮譽總排行榜</h1>
+      <p>即時查看【中英打】、【統測各科】、【會考各科】目前前 10 名最高分英雄榜</p>
+      <div class="quick-links">
+        <a href="index.html">⌨️ 前往中英打練習</a>
+        <a href="https://elvis81-git.github.io/TVE_Exam_09/" target="_blank" rel="noopener">📘 前往統測歷屆練習</a>
+        <a href="https://elvis81-git.github.io/CAP_Exam/" target="_blank" rel="noopener">📗 前往會考歷屆練習</a>
+      </div>
+    </header>
+
+    <div class="main-tabs">
+      <button type="button" class="main-tab active" id="tab-typing" onclick="switchSystem('typing')">⌨️ 中英打 Top 10</button>
+      <button type="button" class="main-tab" id="tab-tve" onclick="switchSystem('tve')">📘 統測各科 Top 10</button>
+      <button type="button" class="main-tab" id="tab-cap" onclick="switchSystem('cap')">📗 會考各科 Top 10</button>
+    </div>
+
+    <section class="panel">
+      <div class="panel-top">
+        <h2 id="panelTitle">⌨️ 中英打英雄榜（前 10 名）</h2>
+        <button type="button" class="btn" id="refreshBtn" onclick="loadCurrentSystem(true)">🔄 重新整理榜單</button>
+      </div>
+
+      <div id="noticeBox" class="notice hidden"></div>
+      <div id="championsGrid" class="champ-grid"></div>
+
+      <div class="sub-controls">
+        <div id="subPills" class="sub-pills"></div>
+        <select id="scopeSelect" onchange="onScopeChange()"></select>
+      </div>
+
+      <div id="tableWrap" class="table-wrap">
+        <div class="empty">正在載入排行榜...</div>
+      </div>
+
+      <div class="foot">
+        <span id="ruleHint">📌 每人同科／同模式只取個人最高紀錄，顯示前 10 名。</span>
+        <span id="updatedAt"></span>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    // ============================================================
+    // 【三大系統 Google Apps Script 網址設定】
+    // 統測與會考已自動帶入既有網址；中英打請貼上「中英打排行榜」部署後的網址
+    // ============================================================
+    const ENDPOINTS = {
+      typing: "在此填入部署後的網址",
+      tve: "https://script.google.com/macros/s/AKfycbwrK7OQasVSi7CYuMdbvFu2Dcy0ZzBxvzYoFuKRU4nyFEdzuwuIjPH-LYHA0PxE7iZ8yA/exec",
+      cap: "https://script.google.com/macros/s/AKfycbxt5H-KbwhrCQn8VjVr-mPzQCzfqm1QCgXt6b6AtraXs0lnXP2i5kbu6dlVIbaawlAvIg/exec"
+    };
+
+    const cache = { typing: null, tve: null, cap: null };
+    const ui = {
+      system: "typing", // "typing" | "tve" | "cap"
+      typingMode: "zh", // "zh" | "en"
+      examView: "subject", // "subject" | "exam"
+      selectedKey: ""
+    };
+
+    function escapeHtml(s) {
+      return String(s == null ? "" : s)
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+
+    function isConfigured(url) {
+      return Boolean(url && url !== "在此填入部署後的網址" && url.startsWith("http"));
+    }
+
+    async function postGas(url, payload) {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return await res.json();
+    }
+
+    function switchSystem(sys) {
+      ui.system = sys;
+      ui.selectedKey = "";
+      ["typing", "tve", "cap"].forEach(k => {
+        document.getElementById("tab-" + k).classList.toggle("active", k === sys);
+      });
+      const titles = {
+        typing: "⌨️ 中英打英雄榜（前 10 名）",
+        tve: "📘 統測各科英雄榜（前 10 名）",
+        cap: "📗 會考各科英雄榜（前 10 名）"
+      };
+      document.getElementById("panelTitle").textContent = titles[sys];
+      loadCurrentSystem(false);
+    }
+
+    async function loadCurrentSystem(force) {
+      const notice = document.getElementById("noticeBox");
+      const wrap = document.getElementById("tableWrap");
+      const btn = document.getElementById("refreshBtn");
+      notice.classList.add("hidden");
+
+      const url = ENDPOINTS[ui.system];
+      if (!isConfigured(url)) {
+        cache[ui.system] = null;
+        notice.textContent = "💡 中英打雲端網址尚未填入：請將「中英打排行榜」Google 試算表部署 Code.gs 後的網址貼入 leaderboard.html 與 script.js。";
+        notice.classList.remove("hidden");
+        renderCurrentSystem();
+        return;
+      }
+
+      if (!force && cache[ui.system]) {
+        renderCurrentSystem();
+        return;
+      }
+
+      wrap.innerHTML = '<div class="empty">⏳ 正在從 Google 試算表同步最新排行榜...</div>';
+      btn.disabled = true;
+      try {
+        const data = await postGas(url, { action: "getLeaderboard" });
+        if (data.status !== "success") throw new Error(data.message || "伺服器回傳錯誤");
+        cache[ui.system] = data;
+      } catch (err) {
+        cache[ui.system] = null;
+        notice.textContent = "⚠️ 尚未讀取到雲端榜單（" + err.message + "）。若該試算表的 Apps Script 尚未貼上新版 Code.gs 並部署新版本，請老師更新一次即可啟用。";
+        notice.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+        renderCurrentSystem();
+      }
+    }
+
+    function renderCurrentSystem() {
+      if (ui.system === "typing") renderTypingBoard();
+      else renderExamBoard();
+    }
+
+    function renderTypingBoard() {
+      const data = cache.typing;
+      const champGrid = document.getElementById("championsGrid");
+      const pills = document.getElementById("subPills");
+      const sel = document.getElementById("scopeSelect");
+      const wrap = document.getElementById("tableWrap");
+      const updated = document.getElementById("updatedAt");
+
+      updated.textContent = data && data.updatedAt ? "最後更新：" + data.updatedAt : "";
+      document.getElementById("ruleHint").textContent = "📌 資格：完成整篇打字或滿 10 分鐘測驗（中文錯誤率 < 10%），每人取最高速前 10 名。";
+
+      const zhTop = (data && data.byMode && data.byMode.zh && data.byMode.zh[0]) || null;
+      const enTop = (data && data.byMode && data.byMode.en && data.byMode.en[0]) || null;
+      champGrid.innerHTML = [
+        { mode: "zh", title: "🇨🇳 中文打字榜首", top: zhTop, unit: "字/分" },
+        { mode: "en", title: "🇬🇧 英文打字榜首", top: enTop, unit: "WPM" }
+      ].map(c => `
+        <button type="button" class="champ-card ${ui.typingMode === c.mode ? "active" : ""}" onclick="setTypingMode('${c.mode}')">
+          <div class="champ-sub">${c.title}</div>
+          <div class="champ-who">${c.top ? "👑 " + escapeHtml(c.top.name) : "虛位以待"}</div>
+          <div class="champ-score">${c.top ? c.top.speed + " " + c.unit : "--"}</div>
+        </button>
+      `).join("");
+
+      pills.innerHTML = `
+        <button type="button" class="pill ${ui.typingMode === "zh" ? "active" : ""}" onclick="setTypingMode('zh')">🇨🇳 中文 Top 10</button>
+        <button type="button" class="pill ${ui.typingMode === "en" ? "active" : ""}" onclick="setTypingMode('en')">🇬🇧 英文 Top 10</button>
+      `;
+
+      const books = ((data && data.books) || []).filter(b => b.mode === ui.typingMode);
+      sel.innerHTML = '<option value="all">全部題庫（綜合前 10 名）</option>' +
+        books.map(b => `<option value="${escapeHtml(b.key)}">${escapeHtml(b.book_name)} (${b.count}人)</option>`).join("");
+      if (ui.selectedKey && Array.from(sel.options).some(o => o.value === ui.selectedKey)) {
+        sel.value = ui.selectedKey;
+      } else {
+        ui.selectedKey = "all";
+        sel.value = "all";
+      }
+
+      const list = !data ? [] : (ui.selectedKey === "all" ? ((data.byMode && data.byMode[ui.typingMode]) || []) : ((data.byBook && data.byBook[ui.selectedKey]) || []));
+      if (!list.length) {
+        wrap.innerHTML = '<div class="empty">🏆 目前尚無上榜成績，快去練習搶下第一名！</div>';
+        return;
+      }
+
+      const unit = ui.typingMode === "zh" ? "字/分" : "WPM";
+      const medals = ["🥇", "🥈", "🥉"];
+      wrap.innerHTML = `
+        <table>
+          <thead>
+            <tr><th class="rank-cell">名次</th><th>大名</th><th>最高速度</th><th>題庫</th><th>資格 / 日期</th></tr>
+          </thead>
+          <tbody>
+            ${list.map((r, i) => `
+              <tr class="${i < 3 ? "top" + (i + 1) : ""}">
+                <td class="rank-cell">${i < 3 ? medals[i] : "#" + (i + 1)}</td>
+                <td>${r.class_info ? "<small style='color:#7dd3fc;margin-right:6px;'>" + escapeHtml(r.class_info) + "</small>" : ""}<strong>${escapeHtml(r.name)}</strong></td>
+                <td class="score-cell">${Number(r.speed).toFixed(1)} ${unit}</td>
+                <td>${escapeHtml(r.book_name || "")}</td>
+                <td style="color:#94a3b8;font-size:0.82rem;">${r.qualify_reason === "10min" ? "滿10分" : "完打"} · ${escapeHtml(String(r.timestamp || "").slice(0, 10))}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      `;
+    }
+
+    function setTypingMode(mode) {
+      ui.typingMode = mode;
+      ui.selectedKey = "all";
+      renderTypingBoard();
+    }
+
+    function renderExamBoard() {
+      const data = cache[ui.system];
+      const champGrid = document.getElementById("championsGrid");
+      const pills = document.getElementById("subPills");
+      const sel = document.getElementById("scopeSelect");
+      const wrap = document.getElementById("tableWrap");
+      const updated = document.getElementById("updatedAt");
+
+      updated.textContent = data && data.updatedAt ? "最後更新：" + data.updatedAt : "";
+      document.getElementById("ruleHint").textContent = "📌 學生完成考卷交卷後系統自動寫入試算表，每人同科取個人最高分顯示前 10 名。";
+
+      const subjects = (data && data.subjects) || [];
+      const exams = (data && data.exams) || [];
+
+      if (!subjects.length) {
+        champGrid.innerHTML = "";
+      } else {
+        champGrid.innerHTML = subjects.map(s => `
+          <button type="button" class="champ-card ${ui.examView === "subject" && ui.selectedKey === s.subject ? "active" : ""}" onclick="selectExamSubject('${escapeHtml(s.subject).replace(/'/g, "\\'")}')">
+            <div class="champ-sub">${escapeHtml(s.subject)}</div>
+            <div class="champ-who">👑 ${escapeHtml(s.championName)}</div>
+            <div class="champ-score">${s.championScore} 分 <small>(${s.participantCount}人)</small></div>
+          </button>
+        `).join("");
+      }
+
+      pills.innerHTML = `
+        <button type="button" class="pill ${ui.examView === "subject" ? "active" : ""}" onclick="setExamView('subject')">依科目看最高分</button>
+        <button type="button" class="pill ${ui.examView === "exam" ? "active" : ""}" onclick="setExamView('exam')">依單份試卷看</button>
+      `;
+
+      const keys = ui.examView === "subject" ? subjects.map(s => s.subject) : exams.map(e => e.exam_title);
+      sel.innerHTML = keys.length
+        ? keys.map(k => `<option value="${escapeHtml(k)}">${escapeHtml(k)}</option>`).join("")
+        : '<option value="">尚無資料</option>';
+
+      if (ui.selectedKey && keys.includes(ui.selectedKey)) {
+        sel.value = ui.selectedKey;
+      } else if (keys.length) {
+        ui.selectedKey = keys[0];
+        sel.value = keys[0];
+      } else {
+        ui.selectedKey = "";
+      }
+
+      const list = !data || !ui.selectedKey ? [] : (ui.examView === "subject" ? (data.bySubject && data.bySubject[ui.selectedKey]) : (data.byExam && data.byExam[ui.selectedKey])) || [];
+      if (!list.length) {
+        wrap.innerHTML = '<div class="empty">🏆 此科目目前尚無成績紀錄，快去完成測驗搶下第一名！</div>';
+        return;
+      }
+
+      const medals = ["🥇", "🥈", "🥉"];
+      wrap.innerHTML = `
+        <table>
+          <thead>
+            <tr><th class="rank-cell">名次</th><th>姓名</th><th>最高分</th><th>試卷名稱</th><th>日期</th></tr>
+          </thead>
+          <tbody>
+            ${list.map((r, i) => `
+              <tr class="${i < 3 ? "top" + (i + 1) : ""}">
+                <td class="rank-cell">${i < 3 ? medals[i] : "#" + (i + 1)}</td>
+                <td><strong>${escapeHtml(r.name)}</strong></td>
+                <td class="score-cell">${r.score} 分</td>
+                <td>${escapeHtml(r.exam_title || "")}</td>
+                <td style="color:#94a3b8;font-size:0.82rem;">${escapeHtml(String(r.timestamp || "").slice(0, 16))}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      `;
+    }
+
+    function setExamView(v) {
+      ui.examView = v;
+      ui.selectedKey = "";
+      renderExamBoard();
+    }
+
+    function selectExamSubject(sub) {
+      ui.examView = "subject";
+      ui.selectedKey = sub;
+      renderExamBoard();
+    }
+
+    function onScopeChange() {
+      ui.selectedKey = document.getElementById("scopeSelect").value;
+      renderCurrentSystem();
+    }
+
+    // 支援網址參數 ?tab=tve 或 ?tab=cap
+    (function init() {
+      const p = new URLSearchParams(window.location.search);
+      const t = p.get("tab");
+      if (t === "tve" || t === "cap" || t === "typing") {
+        switchSystem(t);
+      } else {
+        loadCurrentSystem(false);
+      }
+    })();
+  </script>
+</body>
+</html>
