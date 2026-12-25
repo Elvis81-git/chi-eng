@@ -2,7 +2,7 @@
 // 【Google 試算表排行榜設定】
 // 請將「中英打排行榜」試算表部署 Code.gs 後取得的網頁應用程式網址貼於下方
 // ============================================================
-const GAS_URL = "在此填入部署後的網址";
+const GAS_URL = "https://script.google.com/macros/s/AKfycbzhkCK3nehMLmBCPfnaXPRDUZXpu5UbRqgzXMTkKFG0ldhaF0-WRFp-EPt6SoHiPZfL8w/exec";
 const LOCAL_LB_KEY = "typequest_local_leaderboard_v1";
 
 // 全域狀態
