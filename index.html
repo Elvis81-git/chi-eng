@@ -72,6 +72,19 @@
                 </div>
             </section>
 
+            <!-- 新手輔助列：新手友善開關 + 虛擬指法鍵盤開關 + 歷史進步紀錄 -->
+            <section id="beginner-bar" class="beginner-bar">
+                <label class="toggle-pill" title="開啟後自動忽略首行縮排，並容許半形標點對應全形標點">
+                    <input type="checkbox" id="chk-beginner-mode" checked onchange="onBeginnerToggle()">
+                    <span>🐣 新手友善模式（免按縮排・寬容標點）</span>
+                </label>
+                <label class="toggle-pill">
+                    <input type="checkbox" id="chk-show-keyboard" checked onchange="toggleVirtualKeyboard()">
+                    <span>⌨️ 顯示指法鍵盤與注音提示</span>
+                </label>
+                <div class="history-chip" id="history-summary">📈 最近練習紀錄：尚無紀錄</div>
+            </section>
+
             <!-- 狀態列 -->
             <section id="status-section" class="status-bar hidden">
                 <div class="status-item">
@@ -110,7 +123,16 @@
 
                 <!-- 輸入區 -->
                 <div class="input-wrapper">
-                    <textarea id="typing-input-box" placeholder="請在此開始輸入。按 Tab 鍵可完成縮排，題本換行時請按 Enter 鍵換行..." autocomplete="off"></textarea>
+                    <textarea id="typing-input-box" placeholder="請在此開始輸入（中文組字時不會誤閃紅字；新手模式免按縮排）..." autocomplete="off"></textarea>
+                </div>
+
+                <!-- 零基礎輔助區：標點小抄 + 互動指法鍵盤（含注音鍵位與彩色手指提示） -->
+                <div id="keyboard-helper" class="keyboard-helper">
+                    <div class="helper-top">
+                        <span id="finger-hint" class="finger-hint">👆 請將左手食指放在 <b>F</b>、右手食指放在 <b>J</b>（鍵盤上有凸起定位點）</span>
+                        <span id="punct-cheatsheet" class="punct-cheatsheet">中文標點：<b>，</b>Ctrl+Alt+, ｜ <b>。</b>Ctrl+Alt+. ｜ <b>、</b>Ctrl+Alt+' ｜ <b>？</b>Ctrl+Alt+/</span>
+                    </div>
+                    <div id="virtual-keyboard" class="virtual-keyboard"></div>
                 </div>
             </section>
         </main>
@@ -218,22 +240,75 @@
 
     <!-- 內建題庫的資料載入 Script -->
     <script>
-        // 用於儲存預設文章內容 (包含首行縮排)
+        // 用於儲存預設文章內容（新增零基礎 Lv1~Lv3 循序分級 ＋ 保留原本 Lv4 正式檢定試題）
         window.DEFAULT_BOOKS = {
-            "zh-0003-1": {
-                name: "CHN-0003-1 中文模擬試題",
+            "zh-lv1-words": {
+                name: "🐣 Lv1 中文入門：生活常用詞（零基礎推薦）",
                 mode: "zh",
+                beginnerFriendly: true,
+                content: `電腦 鍵盤 滑鼠 螢幕 網路 老師 同學 教室 課本 作業
+開心 學習 練習 進步 加油 朋友 早餐 午餐 晚餐 飲料
+珍珠 奶茶 便當 音樂 電影 運動 籃球 跑步 公園 圖書館
+手機 平板 拍照 聊天 密碼 安全 保護 快樂 平安 成功`
+            },
+            "zh-lv2-sentences": {
+                name: "🌱 Lv2 中文基礎：校園短句與常用標點",
+                mode: "zh",
+                beginnerFriendly: true,
+                content: `早安，今天的天氣真好，我們一起去教室上資訊課吧！
+練習打字最重要的祕訣是什麼？答案就是放慢速度、看螢幕、少看鍵盤。
+把左手食指放在 F 鍵，右手食指放在 J 鍵，這就是最標準的基準鍵位。
+每天只要花五分鐘練習，一個月後你就會發現自己越打越順手喔！`
+            },
+            "zh-lv3-short": {
+                name: "🌿 Lv3 中文進階：生活輕鬆短文（約 160 字）",
+                mode: "zh",
+                beginnerFriendly: true,
+                content: `學會中英文盲打是一項能陪伴你一輩子的實用技能。無論是寫學校報告、做簡報、跟朋友聊天，還是將來進入職場處理文件，打字速度快的人每天都能省下非常多時間。剛開始練習時速度慢完全沒有關係，先追求「正確率」而不是「拼命快」，只要手指記住了每個按鍵的位置，速度就會像騎腳踏車一樣自然而然變快！`
+            },
+            "zh-0003-1": {
+                name: "🏆 Lv4 中文正式檢定：CHN-0003-1 模擬試題",
+                mode: "zh",
+                beginnerFriendly: false,
                 content: `　　比鄰淡水河座落中山高速公路側的迪化休閒運動公園，為一座幅員廣闊的複合式休憩公共空間。衛工處依四季節令更迭種植花草，當季選擇了矮牽牛、一串紅和秋海棠等繽紛盆栽，趕搭聖誕節慶進行妝點佈置，讓即將步入寒冬的城區綻放些絢爛色彩。園區腹地頗大，裡面設有許多球類運動場地、健康步道及兒童遊戲場，提供民眾盡情熱血飆汗、親子同樂的環境；沿著淡水河畔建造的跨堤景觀平台，形狀像一抹明月般由燈飾勾勒出橋拱，適合愜意午後或跨年倒數的好去處。此外，緊臨著大龍峒孔廟及保安宮緣故，結合鄰近豐富歷史人文色彩，走出家門外來趟都市輕鬆旅行唷！
 　　關於病人自主權利法其目標及精神，包括尊重安寧照顧、醫療自主與善終權益，促進雙方關係和諧。衛生局在積極推廣簽署下，數家醫院所提供服務讓有意願者透過照護諮詢簽下書面契約，表達並讓摯愛親友們在關鍵時刻了解病患想法，減少痛苦或紛爭。簽署人數在各縣市中位居第一，個案大多為院內病患，男女性別比例為一比二，年齡層分佈超過五成介於六十歲以上長者，數據顯示出針對善終議題在銀髮族會較為關心與重視。
 　　這個網路資訊爆炸時代，企業電子化管理儼然成為不可或缺趨勢。近年來有更多大公司將傳統打卡機、紙本的出缺勤紀錄等資料進行無紙化動作；對中小企業來說，雲端化過程不僅需要耗費龐大經費建立新系統，要再花時間教導職員使用，還得經歷適應期，無疑是個大工程。好在有些民間企業開發簡易操作介面且合併多種功能的雲端人資系統，接受度高又協助提升最大運作效率來解決繁瑣事務，實踐節能減碳、綠色生活的理念。
 　　年節將屆，食品需求激增，請注意別從國外帶豬肉製品，在安全檢查大隊把關下這些將限制入境。專業人士表示，有機物會在監視螢幕中顯示橘色，當包裹經過安檢機，畫面將呈現該顏色後就被海關攔住並會同郵政人員盤察。跨境電商發展速度驚人，使用介面簡單且甚至擁有一週左右到貨特性，吸引消費者海外網購，但誤買禁止輸入商品後果卻相當嚴重。
-　　人口老化是我們面臨之重大問題，衝擊社會穩定性、影響農業產量及糧食自給率，也間接影響賴以存活的野生動植物們。當菱角田被一堆租用來設置太陽光電板而種植面積減縮，造成水雉棲地被影響時，其數量可想而知也會隨著下降。因此維持農田面積與生態系統也是保育物種多樣性的重要課題，現今發展綠能政策不應奠基在對濕地與農漁業環境破壞。政府必須針對相關業者開發濕地、耕地與鱼塭行為予以嚴格監督，做好確認。
+　　人口老化是我們面臨之重大問題，衝擊社會穩定性、影響農業產量及糧食自給率，也間接影響賴以存活的野生動植物們。當菱角田被一堆租用來設置太陽光電板而種植面積減縮，造成水雉棲地被影響時，其數量可想而知也會隨著下降。因此維持農田面積與生態系統也是保育物種多樣性的重要課題，現今發展綠能政策不應奠基在對濕地與農漁業環境破壞。政府必須針對相關業者開發濕地、耕地與魚塭行為予以嚴格監督，做好確認。
 　　人在這快速忙碌時代，依舊重視成功成就並獲取錢財，但卻忘記去照顧像身心健康這種無形且重要的財富累積。當今各種訊息鋪天蓋地而來，讓每個人疲憊得喘不過氣。呼吸就像座橋梁，連結著身體與心靈。當日常換氣變得急淺短促，情緒容易焦慮更難以平復，甚至造成自律神經失調，免疫力降低。既然無法馬上改變繁忙日子，但我們還是能夠有意願去轉換呼吸節奏，練習調節的能力。時序進入歲末，在成堆功課或龐大且繁重工作任務或者家中數不清的鎖事間，都要常自我提醒要記得學好怎麼呼吸。
 　　結婚後生活需要彼此共同經營，白頭偕老不應該只是個目標或任務，或雙方發自內心願望而已。婚姻這種東西，必須要歷經漫長歲月洗禮、平淡日子考驗，若僅憑一方單薄力量守護，即便保住了這段關係，恐怕也弄得自己心力交瘁。馬太效應無處不在，有時人擁有越少，手裡東西反而更容易流掉或被奪走。當太過倚重，就容易出現危機，因此最好的防守就是認真積極並主動出擊，不必時刻擔任著感情中孤獨守護者，經營好整個人生。一旦有了更多的保障和選項，自然能夠固若金湯。`
             },
-            "eng-0003-1": {
-                name: "ENG-0003-1 英文模擬試題",
+            "en-lv1-homerow": {
+                name: "🐣 Lv1 英文入門：基準鍵位指法暖身 (ASDF JKL;)",
                 mode: "en",
+                beginnerFriendly: true,
+                content: `asdf jkl; asdf jkl; fjdk slaj fjdk slaj
+dad sad lad ask fall all flask salad glass
+add all ask dad fall lad sad ask dad fall
+a sad lad had a flask; dad had a salad;`
+            },
+            "en-lv2-words": {
+                name: "🌱 Lv2 英文基礎：常用 3~5 字母生活單字",
+                mode: "en",
+                beginnerFriendly: true,
+                content: `book desk pen bag cup tea milk cake fish egg
+good nice fast slow blue green red pink gold
+play read jump walk swim sing draw cook work
+time week year home room school friend music`
+            },
+            "en-lv3-short": {
+                name: "🌿 Lv3 英文進階：輕鬆校園短句",
+                mode: "en",
+                beginnerFriendly: true,
+                content: `Good morning! Welcome to our typing class.
+Keep your fingers on the home row keys: A, S, D, F and J, K, L.
+Practice for five minutes every day, and you will type much faster soon.
+Do not worry about speed at first. Focus on accuracy and enjoy learning!`
+            },
+            "eng-0003-1": {
+                name: "🏆 Lv4 英文正式檢定：ENG-0003-1 模擬試題",
+                mode: "en",
+                beginnerFriendly: false,
                 content: `     Meanwhile, young people gravitate to cities for jobs and the circle repeats. On top of this, Japan faces its own special situation: the country is a global leader in super-aging, with one in five citizens already a septuagenarian. That ratio is even more stark in rural areas. The solution, as Japan envisions it, is to combine the best of today's technology with a united social front.
      Disposable face masks are a normal aspect of life in Japan. They can be found on public transport like trains and buses and in communal spaces as offices and schools, and are worn by workers and patrons alike in shops and restaurants. Demand has rapidly grown over the last decade and the preventive items have come to be part of Japanese social etiquette. Although normally widely available, recently stores are struggling to keep masks in supply, as residents and tourists concerned over the ongoing coronavirus crises rush to stock up.
      Rejoice, nap lovers! A recent study found a daytime snooze once or twice a week could benefit your heart. In a study published Monday in the journal Heart, researchers from the University Hospital of Lausanne in Switzerland detailed the results from their study on the relationship between napping frequency/average nap time and the risk of fatal and nonfatal cardiovascular disease. While other studies have looked at the link between napping and heart health, the study is one of the few that considers napping frequency and duration, researchers claim.

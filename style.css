@@ -811,3 +811,100 @@ select:focus, input[type="number"]:focus {
         font-size: 2.2rem;
     }
 }
+
+/* ===== 零基礎新手輔助列與互動指法鍵盤 ===== */
+.beginner-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 16px;
+    padding: 10px 14px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    font-size: 0.88rem;
+}
+.toggle-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    color: #e2e8f0;
+    font-weight: 600;
+}
+.history-chip {
+    color: #93c5fd;
+    font-size: 0.82rem;
+    font-weight: 600;
+}
+.keyboard-helper {
+    margin-top: 14px;
+    padding: 12px;
+    background: rgba(10, 14, 26, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 14px;
+}
+.helper-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 0.82rem;
+    margin-bottom: 10px;
+    color: #cbd5e1;
+}
+.finger-hint { color: #fde047; font-weight: 700; }
+.punct-cheatsheet { color: #93c5fd; }
+.virtual-keyboard {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    user-select: none;
+}
+.kb-row {
+    display: flex;
+    justify-content: center;
+    gap: 4px;
+}
+.kb-key {
+    min-width: 44px;
+    height: 44px;
+    border-radius: 7px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(30, 41, 59, 0.9);
+    color: #f8fafc;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.78rem;
+    font-weight: 700;
+    position: relative;
+    transition: transform 0.1s, box-shadow 0.15s;
+}
+.kb-key small { font-size: 0.65rem; color: #94a3b8; font-weight: 500; }
+.kb-key.kb-space { min-width: 240px; }
+.kb-key.kb-home { border-bottom: 3px solid #fde047; }
+/* Finger color zones */
+.kb-key.f-lp { border-top: 3px solid #f43f5e; }
+.kb-key.f-lr { border-top: 3px solid #f97316; }
+.kb-key.f-lm { border-top: 3px solid #eab308; }
+.kb-key.f-li { border-top: 3px solid #22c55e; }
+.kb-key.f-ri { border-top: 3px solid #06b6d4; }
+.kb-key.f-rm { border-top: 3px solid #3b82f6; }
+.kb-key.f-rr { border-top: 3px solid #8b5cf6; }
+.kb-key.f-rp { border-top: 3px solid #ec4899; }
+.kb-key.kb-target {
+    background: #2563eb !important;
+    border-color: #fde047 !important;
+    box-shadow: 0 0 14px rgba(56, 189, 248, 0.85);
+    transform: translateY(-2px) scale(1.06);
+    z-index: 2;
+}
+.kb-key.kb-target small { color: #fef08a; }
+@media (max-width: 680px) {
+    .kb-key { min-width: 26px; height: 36px; font-size: 0.65rem; }
+    .kb-key.kb-space { min-width: 120px; }
+}

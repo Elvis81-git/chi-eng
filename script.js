@@ -4,10 +4,14 @@ let gameState = {
     mode: 'zh', // 'zh' 或 'en'
     bookId: '',
     bookName: '',
-    bookContent: '', // 原始文章內容 (包含換行 \n)
+    rawBookContent: '', // 保留原稿（含縮排）
+    bookContent: '', // 實際比對用文章內容 (包含換行 \n)
     totalTime: 300,  // 測驗時間 (秒)
     timeLeft: 300,
     timerId: null,
+    beginnerMode: true,
+    showKeyboard: true,
+    isComposing: false, // 中文注音/拼音組字中鎖定，避免誤閃紅字
     
     // 即時統計
     totalKeys: 0,    // 總輸入擊數/字數
@@ -15,11 +19,19 @@ let gameState = {
 
 // 網頁載入時初始化
 document.addEventListener('DOMContentLoaded', () => {
+    const chkBeg = document.getElementById('chk-beginner-mode');
+    const chkKb = document.getElementById('chk-show-keyboard');
+    if (chkBeg) gameState.beginnerMode = chkBeg.checked;
+    if (chkKb) gameState.showKeyboard = chkKb.checked;
+
     loadBooks();
     loadSelectedBook();
     setupFileInput();
     setupTimeSelect();
     setupKeyboardListeners();
+    renderVirtualKeyboard();
+    toggleVirtualKeyboard();
+    renderProgressSummary();
 });
 
 // 載入題庫選單
@@ -71,10 +83,11 @@ function loadSelectedBook() {
         gameState.bookName = book.name;
         
         // 統一規格：將預設 Windows 換行 \r\n 轉為 \n
-        gameState.bookContent = book.content.replace(/\r\n/g, '\n');
+        gameState.rawBookContent = book.content.replace(/\r\n/g, '\n');
+        gameState.bookContent = getEffectiveBookContent(gameState.rawBookContent, book.mode);
         
-        // 切換對應的模式
-        setMode(book.mode);
+        // 切換對應的模式（不觸發重複選書）
+        setMode(book.mode, false);
         
         // 預覽題庫內容
         renderPreview();
@@ -82,23 +95,55 @@ function loadSelectedBook() {
 }
 
 // 切換模式 (zh 或 en)
-function setMode(mode) {
+function setMode(mode, autoSwitchBook = true) {
     gameState.mode = mode;
     
     // 按鈕高亮
     const btnZh = document.getElementById('btn-mode-zh');
     const btnEn = document.getElementById('btn-mode-en');
+    const punctEl = document.getElementById('punct-cheatsheet');
     
     if (mode === 'zh') {
         btnZh.classList.add('active');
         btnEn.classList.remove('active');
         document.getElementById('speed-label').textContent = "即時速度";
         document.getElementById('stat-speed').textContent = "0 字/分";
+        if (punctEl) {
+            punctEl.innerHTML = '中文標點：<b>，</b>Ctrl+Alt+, ｜ <b>。</b>Ctrl+Alt+. ｜ <b>、</b>Ctrl+Alt+\' ｜ <b>？</b>Ctrl+Alt+/';
+        }
     } else {
         btnZh.classList.remove('active');
         btnEn.classList.add('active');
         document.getElementById('speed-label').textContent = "即時速度 (WPM)";
         document.getElementById('stat-speed').textContent = "0 WPM";
+        if (punctEl) {
+            punctEl.innerHTML = '英文小秘訣：<b>Shift + 字母</b>打大寫 ｜ <b>大拇指</b>按空白鍵 ｜ 先求準再求快';
+        }
+    }
+
+    // 手動點擊「中文模式 / 英文模式」按鈕時，自動切換到對應語系的第一本題庫
+    if (autoSwitchBook && !gameState.isPlaying) {
+        const select = document.getElementById('book-select');
+        const currentVal = select.value || '';
+        let currentBookMode = null;
+        if (currentVal.startsWith('default_')) {
+            const b = window.DEFAULT_BOOKS[currentVal.replace('default_', '')];
+            if (b) currentBookMode = b.mode;
+        } else if (currentVal.startsWith('custom_')) {
+            const cb = JSON.parse(localStorage.getItem('custom_books') || '{}');
+            const b = cb[currentVal.replace('custom_', '')];
+            if (b) currentBookMode = b.mode;
+        }
+
+        if (currentBookMode !== mode) {
+            for (let key in window.DEFAULT_BOOKS) {
+                if (window.DEFAULT_BOOKS[key].mode === mode) {
+                    select.value = 'default_' + key;
+                    loadSelectedBook();
+                    break;
+                }
+            }
+        }
     }
 }
 
@@ -218,7 +263,11 @@ function startGame() {
     document.getElementById('typing-area').classList.remove('hidden');
     
     // 渲染打字區域
+    gameState.bookContent = getEffectiveBookContent(gameState.rawBookContent, gameState.mode);
     renderPreview();
+    const firstChar = document.getElementById('char-0');
+    if (firstChar) firstChar.classList.add('current');
+    updateKeyboardHighlight(gameState.bookContent[0] || '');
     
     // 清空並聚焦大輸入框
     const inputBox = document.getElementById('typing-input-box');
@@ -262,7 +311,8 @@ function restartGame() {
 // 實時字元打字高亮與比對 (中英文通用)
 function handleTyping() {
     const inputBox = document.getElementById('typing-input-box');
-    const inputVal = inputBox.value;
+    const rawInputVal = inputBox.value;
+    const inputVal = normalizeBeginnerInput(rawInputVal);
     const srcVal = gameState.bookContent;
     
     gameState.totalKeys = inputVal.length;
@@ -286,6 +336,10 @@ function handleTyping() {
             span.className = span.classList.contains('char-newline') ? 'en-char char-newline' : 'en-char';
         }
     }
+
+    // 更新互動虛擬鍵盤指法提示
+    const nextChar = inputVal.length < srcVal.length ? srcVal[inputVal.length] : '';
+    updateKeyboardHighlight(nextChar);
     
     // 若全部打完，自動結束
     if (inputVal.length >= srcVal.length) {
@@ -307,7 +361,7 @@ function updateStatusBar() {
     if (timeElapsedMin <= 0.01) timeElapsedMin = 0.01;
     
     const inputBox = document.getElementById('typing-input-box');
-    const inputVal = inputBox.value;
+    const inputVal = normalizeBeginnerInput(inputBox.value);
     const srcVal = gameState.bookContent;
     
     // 即時計算正確字數
@@ -386,8 +440,20 @@ function setupKeyboardListeners() {
         }
     });
     
+    inputBox.addEventListener('compositionstart', () => {
+        gameState.isComposing = true;
+    });
+
+    inputBox.addEventListener('compositionend', () => {
+        gameState.isComposing = false;
+        if (!gameState.isPlaying) return;
+        handleTyping();
+    });
+
     inputBox.addEventListener('input', () => {
         if (!gameState.isPlaying) return;
+        // 中文注音/拼音組字過程中暫緩紅字判定，避免初學者畫面狂閃紅字
+        if (gameState.isComposing) return;
         handleTyping();
     });
 }
@@ -609,7 +675,7 @@ function calculateAndShowResults() {
     compareBox.innerHTML = '';
     
     const inputBox = document.getElementById('typing-input-box');
-    let finalInputText = inputBox.value;
+    let finalInputText = normalizeBeginnerInput(inputBox.value);
     
     if (gameState.mode === 'zh') {
         // 中文結算
@@ -705,6 +771,8 @@ function calculateAndShowResults() {
         document.getElementById('break-ins').textContent = totalIns;
         document.getElementById('break-del').textContent = totalDel;
         document.getElementById('break-trans').textContent = totalTrans;
+
+        saveProgressHistory('zh', Number(avgSpeed.toFixed(1)), Number((errRate * 100).toFixed(1)), gameState.bookName);
         
     } else {
         // 英文結算
@@ -727,6 +795,8 @@ function calculateAndShowResults() {
         document.getElementById('res-en-keys').textContent = totalKeys;
         document.getElementById('res-en-errors').textContent = res.errors;
         document.getElementById('res-en-penalty').textContent = penalty;
+
+        saveProgressHistory('en', Number(wpm.toFixed(1)), res.errors, gameState.bookName);
     }
     
     // 顯示 Modal
@@ -817,4 +887,217 @@ function analyzeLinePath(linePath, sourceLength) {
 function closeResultModal() {
     document.getElementById('result-modal').classList.add('hidden');
     renderPreview(); // 重置顯示區
+}
+
+/* ==========================================
+   零基礎新手友善輔助：免縮排、寬容標點、虛擬鍵盤指法、歷史紀錄
+   ========================================== */
+function getEffectiveBookContent(rawText, mode) {
+    if (!rawText) return '';
+    if (!gameState.beginnerMode) return rawText;
+    // 新手模式：自動移除每一行開頭的全形/半形縮排空白，避免初學者因為沒按 Tab 卡死第一字
+    return rawText
+        .split('\n')
+        .map(line => line.replace(/^[ \u3000]+/, ''))
+        .join('\n');
+}
+
+function normalizeBeginnerInput(text) {
+    if (!gameState.beginnerMode || gameState.mode !== 'zh' || !text) return text;
+    // 中文新手模式：允許半形標點自動對應常見全形標點，降低標點挫折感
+    const map = {
+        ',': '，',
+        '.': '。',
+        '?': '？',
+        '!': '！',
+        ':': '：',
+        ';': '；',
+        '(': '（',
+        ')': '）'
+    };
+    return text.replace(/[,.\?!:;\(\)]/g, ch => map[ch] || ch);
+}
+
+function onBeginnerToggle() {
+    const chk = document.getElementById('chk-beginner-mode');
+    gameState.beginnerMode = chk ? chk.checked : true;
+    if (!gameState.isPlaying) {
+        gameState.bookContent = getEffectiveBookContent(gameState.rawBookContent, gameState.mode);
+        renderPreview();
+    }
+}
+
+function toggleVirtualKeyboard() {
+    const chk = document.getElementById('chk-show-keyboard');
+    const helper = document.getElementById('keyboard-helper');
+    gameState.showKeyboard = chk ? chk.checked : true;
+    if (helper) {
+        helper.classList.toggle('hidden', !gameState.showKeyboard);
+    }
+}
+
+const KB_ROWS = [
+    [
+        { k: '1', b: 'ㄅ', f: 'f-lp', fn: '左手小指' },
+        { k: '2', b: 'ㄉ', f: 'f-lr', fn: '左手無名指' },
+        { k: '3', b: 'ˇ', f: 'f-lm', fn: '左手中指' },
+        { k: '4', b: 'ˋ', f: 'f-li', fn: '左手食指' },
+        { k: '5', b: 'ㄓ', f: 'f-li', fn: '左手食指' },
+        { k: '6', b: 'ˊ', f: 'f-ri', fn: '右手食指' },
+        { k: '7', b: '˙', f: 'f-ri', fn: '右手食指' },
+        { k: '8', b: 'ㄚ', f: 'f-rm', fn: '右手中指' },
+        { k: '9', b: 'ㄞ', f: 'f-rr', fn: '右手無名指' },
+        { k: '0', b: 'ㄢ', f: 'f-rp', fn: '右手小指' },
+        { k: '-', b: 'ㄦ', f: 'f-rp', fn: '右手小指' }
+    ],
+    [
+        { k: 'q', b: 'ㄆ', f: 'f-lp', fn: '左手小指' },
+        { k: 'w', b: 'ㄊ', f: 'f-lr', fn: '左手無名指' },
+        { k: 'e', b: 'ㄍ', f: 'f-lm', fn: '左手中指' },
+        { k: 'r', b: 'ㄐ', f: 'f-li', fn: '左手食指' },
+        { k: 't', b: 'ㄔ', f: 'f-li', fn: '左手食指' },
+        { k: 'y', b: 'ㄗ', f: 'f-ri', fn: '右手食指' },
+        { k: 'u', b: 'ㄧ', f: 'f-ri', fn: '右手食指' },
+        { k: 'i', b: 'ㄛ', f: 'f-rm', fn: '右手中指' },
+        { k: 'o', b: 'ㄟ', f: 'f-rr', fn: '右手無名指' },
+        { k: 'p', b: 'ㄣ', f: 'f-rp', fn: '右手小指' }
+    ],
+    [
+        { k: 'a', b: 'ㄇ', f: 'f-lp', fn: '左手小指' },
+        { k: 's', b: 'ㄋ', f: 'f-lr', fn: '左手無名指' },
+        { k: 'd', b: 'ㄎ', f: 'f-lm', fn: '左手中指' },
+        { k: 'f', b: 'ㄑ', f: 'f-li', fn: '左手食指(定位鍵)', home: true },
+        { k: 'g', b: 'ㄕ', f: 'f-li', fn: '左手食指' },
+        { k: 'h', b: 'ㄘ', f: 'f-ri', fn: '右手食指' },
+        { k: 'j', b: 'ㄨ', f: 'f-ri', fn: '右手食指(定位鍵)', home: true },
+        { k: 'k', b: 'ㄜ', f: 'f-rm', fn: '右手中指' },
+        { k: 'l', b: 'ㄠ', f: 'f-rr', fn: '右手無名指' },
+        { k: ';', b: 'ㄤ', f: 'f-rp', fn: '右手小指' },
+        { k: "'", b: '、', f: 'f-rp', fn: '右手小指' }
+    ],
+    [
+        { k: 'z', b: 'ㄈ', f: 'f-lp', fn: '左手小指' },
+        { k: 'x', b: 'ㄌ', f: 'f-lr', fn: '左手無名指' },
+        { k: 'c', b: 'ㄏ', f: 'f-lm', fn: '左手中指' },
+        { k: 'v', b: 'ㄒ', f: 'f-li', fn: '左手食指' },
+        { k: 'b', b: 'ㄖ', f: 'f-li', fn: '左手食指' },
+        { k: 'n', b: 'ㄙ', f: 'f-ri', fn: '右手食指' },
+        { k: 'm', b: 'ㄩ', f: 'f-ri', fn: '右手食指' },
+        { k: ',', b: 'ㄝ', f: 'f-rm', fn: '右手中指' },
+        { k: '.', b: 'ㄡ', f: 'f-rr', fn: '右手無名指' },
+        { k: '/', b: 'ㄥ', f: 'f-rp', fn: '右手小指' }
+    ],
+    [
+        { k: ' ', b: '空白鍵 / 一聲', f: '', fn: '雙手大拇指', space: true },
+        { k: '\n', b: 'Enter 換行', f: 'f-rp', fn: '右手小指' }
+    ]
+];
+
+const KB_LOOKUP = {};
+KB_ROWS.forEach(row => row.forEach(item => { KB_LOOKUP[item.k] = item; }));
+
+function renderVirtualKeyboard() {
+    const container = document.getElementById('virtual-keyboard');
+    if (!container) return;
+    container.innerHTML = '';
+
+    KB_ROWS.forEach(row => {
+        const rowDiv = document.createElement('div');
+        rowDiv.className = 'kb-row';
+        row.forEach(item => {
+            const keyEl = document.createElement('div');
+            keyEl.className = 'kb-key' + (item.f ? ' ' + item.f : '') + (item.home ? ' kb-home' : '') + (item.space ? ' kb-space' : '');
+            keyEl.dataset.key = item.k;
+            const mainLabel = item.k === ' ' ? 'SPACE' : (item.k === '\n' ? '↵' : item.k.toUpperCase());
+            keyEl.innerHTML = `<span>${mainLabel}</span><small>${item.b}</small>`;
+            rowDiv.appendChild(keyEl);
+        });
+        container.appendChild(rowDiv);
+    });
+}
+
+function updateKeyboardHighlight(nextChar) {
+    const hintEl = document.getElementById('finger-hint');
+    document.querySelectorAll('#virtual-keyboard .kb-target').forEach(el => el.classList.remove('kb-target'));
+
+    if (!nextChar) {
+        if (hintEl) hintEl.innerHTML = '🎉 已抵達文章結尾！做得太棒了！';
+        return;
+    }
+
+    // 對應中文標點鍵位提示
+    const zhPunctKeyMap = {
+        '，': { key: ',', tip: '按 Ctrl+Alt+,（新手模式直接打半形 , 也可過關！）' },
+        '。': { key: '.', tip: '按 Ctrl+Alt+.（新手模式直接打半形 . 也可過關！）' },
+        '、': { key: "'", tip: "按 Ctrl+Alt+' 打出頓號「、」" },
+        '？': { key: '/', tip: '按 Ctrl+Alt+/（新手模式直接打 ? 也可過關！）' },
+        '！': { key: '1', tip: '按 Shift+1 或用中文標點（新手模式直接打 ! 也可過關！）' },
+        '：': { key: ';', tip: '按 Shift+;（新手模式直接打 : 也可過關！）' },
+        '；': { key: ';', tip: '按 Ctrl+Alt+;（新手模式直接打 ; 也可過關！）' }
+    };
+
+    let targetKey = nextChar.toLowerCase();
+    let extraTip = '';
+
+    if (nextChar === '\n') {
+        targetKey = '\n';
+        extraTip = '請用【右手小指】按 <b>Enter ↵</b> 換行';
+    } else if (nextChar === ' ' || nextChar === '\u3000') {
+        targetKey = ' ';
+        extraTip = nextChar === '\u3000'
+            ? '這是段落全形縮排，請按 <b>Tab</b> 鍵一次補齊！'
+            : '請用【大拇指】按 <b>空白鍵 SPACE</b>';
+    } else if (zhPunctKeyMap[nextChar]) {
+        targetKey = zhPunctKeyMap[nextChar].key;
+        extraTip = `下一個符號是「<b>${nextChar}</b>」：${zhPunctKeyMap[nextChar].tip}`;
+    } else if (gameState.mode === 'en') {
+        const isUpper = nextChar >= 'A' && nextChar <= 'Z';
+        const shiftMap = { '!': '1', '?': '/', ':': ';', '"': "'", '(': '9', ')': '0' };
+        if (shiftMap[nextChar]) targetKey = shiftMap[nextChar];
+        const info = KB_LOOKUP[targetKey];
+        if (info) {
+            extraTip = `下一個字元「<b>${escapeHtml(nextChar)}</b>」：用【<b>${info.fn}</b>】按 <b>${targetKey.toUpperCase()}</b>${isUpper ? '（另一手按住 Shift）' : ''}`;
+        }
+    } else {
+        extraTip = `下一個中文字：「<b>${escapeHtml(nextChar)}</b>」— 請照注音鍵盤上方對照輸入（組字完成按 Enter 送出）`;
+    }
+
+    const keyNode = Array.from(document.querySelectorAll('#virtual-keyboard .kb-key')).find(el => el.dataset.key === targetKey);
+    if (keyNode) keyNode.classList.add('kb-target');
+    if (hintEl && extraTip) hintEl.innerHTML = '👆 ' + extraTip;
+}
+
+function saveProgressHistory(mode, speed, errMetric, bookName) {
+    try {
+        const list = JSON.parse(localStorage.getItem('typequest_history') || '[]');
+        list.unshift({
+            mode,
+            speed,
+            errMetric,
+            bookName,
+            at: new Date().toLocaleDateString('zh-TW')
+        });
+        localStorage.setItem('typequest_history', JSON.stringify(list.slice(0, 20)));
+        renderProgressSummary();
+    } catch (e) {
+        // 忽略無痕模式 localStorage 寫入限制
+    }
+}
+
+function renderProgressSummary() {
+    const el = document.getElementById('history-summary');
+    if (!el) return;
+    try {
+        const list = JSON.parse(localStorage.getItem('typequest_history') || '[]');
+        if (!list.length) {
+            el.textContent = '📈 最近練習紀錄：尚無紀錄（完成一次即自動記錄進步）';
+            return;
+        }
+        const last = list[0];
+        const bestSameMode = list.filter(x => x.mode === last.mode).reduce((m, x) => Math.max(m, x.speed), 0);
+        const unit = last.mode === 'zh' ? '字/分' : 'WPM';
+        el.textContent = `📈 上次：${last.speed} ${unit} ｜ 歷史最佳：${bestSameMode} ${unit}（共練 ${list.length} 次）`;
+    } catch (e) {
+        el.textContent = '📈 練習紀錄功能就緒';
+    }
 }
