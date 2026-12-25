@@ -150,7 +150,10 @@
 
       <div class="sub-controls">
         <div id="subPills" class="sub-pills"></div>
-        <select id="scopeSelect" onchange="onScopeChange()"></select>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <select id="tveGroupSelect" class="hidden" onchange="onTveGroupChange()"></select>
+          <select id="scopeSelect" onchange="onScopeChange()"></select>
+        </div>
       </div>
 
       <div id="tableWrap" class="table-wrap">
@@ -175,13 +178,91 @@
       cap: "https://script.google.com/macros/s/AKfycbxt5H-KbwhrCQn8VjVr-mPzQCzfqm1QCgXt6b6AtraXs0lnXP2i5kbu6dlVIbaawlAvIg/exec"
     };
 
+    const TVE_CATALOG = [
+      { code: "00", group: "共同科目", subjects: ["國文", "英文", "數學(A)", "數學(B)", "數學(C)"] },
+      { code: "01", group: "機械群", subjects: ["專業一", "專業二"] },
+      { code: "02", group: "動力機械群", subjects: ["專業一", "專業二"] },
+      { code: "03", group: "電機與電子群電機類", subjects: ["專業一", "專業二"] },
+      { code: "04", group: "電機與電子群資電類", subjects: ["專業一", "專業二"] },
+      { code: "05", group: "化工群", subjects: ["專業一", "專業二"] },
+      { code: "06", group: "土木與建築群", subjects: ["專業一", "專業二"] },
+      { code: "07", group: "設計群", subjects: ["專業一", "專業二"] },
+      { code: "08", group: "工程與管理類", subjects: ["專業一", "專業二"] },
+      { code: "09", group: "商業與管理群", subjects: ["專業一", "專業二"] },
+      { code: "10", group: "衛生與護理類", subjects: ["專業一", "專業二"] },
+      { code: "11", group: "食品群", subjects: ["專業一", "專業二"] },
+      { code: "12", group: "家政群幼保類", subjects: ["專業一", "專業二"] },
+      { code: "13", group: "家政群生活應用類", subjects: ["專業一", "專業二"] },
+      { code: "14", group: "農業群", subjects: ["專業一", "專業二"] },
+      { code: "15", group: "外語群英語類", subjects: ["專業一", "專業二"] },
+      { code: "16", group: "外語群日語類", subjects: ["專業一", "專業二"] },
+      { code: "17", group: "餐旅群", subjects: ["專業一", "專業二"] },
+      { code: "18", group: "海事群", subjects: ["專業一", "專業二"] },
+      { code: "19", group: "水產群", subjects: ["專業一", "專業二"] },
+      { code: "20", group: "藝術群影視類", subjects: ["專業一", "專業二"] }
+    ];
+
     const cache = { typing: null, tve: null, cap: null };
     const ui = {
       system: "typing", // "typing" | "tve" | "cap"
       typingMode: "zh", // "zh" | "en"
       examView: "subject", // "subject" | "exam"
+      tveGroup: "all", // "all" | 群別名稱
       selectedKey: ""
     };
+
+    function normalizeTveSub(raw) {
+      let s = String(raw || "").replace(/^\d+學年度\s*/, "").trim();
+      if (s === "專業一" || s === "專業二") return "商業與管理群 " + s;
+      if (/^(國文|英文|數學\([ABC]\))$/.test(s)) return "共同科目 " + s;
+      return s;
+    }
+
+    function formatTveLabel(fullSub) {
+      const n = normalizeTveSub(fullSub);
+      const parts = n.split(/\s+/);
+      return parts.length >= 2 ? `【${parts[0]}】${parts.slice(1).join(" ")}` : n;
+    }
+
+    function normalizeTveData(raw) {
+      if (!raw || raw.status !== "success") return raw;
+      const bySub = {};
+      const byEx = {};
+      const ingest = (r) => {
+        const sub = normalizeTveSub(r.subject || r.exam_title);
+        const parts = sub.split(/\s+/);
+        const grp = parts.length >= 2 ? parts[0] : "共同科目";
+        const ex = /^\d+學年度\s+/.test(String(r.exam_title || ""))
+          ? String(r.exam_title).replace(/^(\d+學年度)\s+.+$/, "$1 " + sub)
+          : (r.exam_title || sub);
+        const item = { ...r, subject: sub, group: grp, exam_title: ex };
+        const sk = String(item.name || "").toLowerCase();
+        if (!bySub[sub]) bySub[sub] = {};
+        if (!bySub[sub][sk] || item.score > bySub[sub][sk].score) bySub[sub][sk] = item;
+        if (!byEx[ex]) byEx[ex] = {};
+        if (!byEx[ex][sk] || item.score > byEx[ex][sk].score) byEx[ex][sk] = item;
+      };
+      Object.values(raw.bySubject || {}).forEach(a => (a || []).forEach(ingest));
+      Object.values(raw.byExam || {}).forEach(a => (a || []).forEach(ingest));
+      const top10 = (m) => Object.values(m).sort((a, b) => b.score !== a.score ? b.score - a.score : (a.timestamp < b.timestamp ? -1 : 1)).slice(0, 10);
+      const bySubject = {}, subjects = [];
+      Object.keys(bySub).sort().forEach(sub => {
+        const list = top10(bySub[sub]);
+        if (list.length) {
+          bySubject[sub] = list;
+          subjects.push({ subject: sub, group: list[0].group, championName: list[0].name, championScore: list[0].score, participantCount: Object.keys(bySub[sub]).length });
+        }
+      });
+      const byExam = {}, exams = [];
+      Object.keys(byEx).sort().reverse().forEach(ex => {
+        const list = top10(byEx[ex]);
+        if (list.length) {
+          byExam[ex] = list;
+          exams.push({ exam_title: ex, group: list[0].group, subject: list[0].subject, championName: list[0].name, championScore: list[0].score, participantCount: Object.keys(byEx[ex]).length });
+        }
+      });
+      return { status: "success", updatedAt: raw.updatedAt, subjects, exams, bySubject, byExam };
+    }
 
     function escapeHtml(s) {
       return String(s == null ? "" : s)
@@ -243,7 +324,7 @@
       try {
         const data = await postGas(url, { action: "getLeaderboard" });
         if (data.status !== "success") throw new Error(data.message || "伺服器回傳錯誤");
-        cache[ui.system] = data;
+        cache[ui.system] = ui.system === "tve" ? normalizeTveData(data) : data;
       } catch (err) {
         cache[ui.system] = null;
         notice.textContent = "⚠️ 尚未讀取到雲端榜單（" + err.message + "）。若該試算表的 Apps Script 尚未貼上新版 Code.gs 並部署新版本，請老師更新一次即可啟用。";
@@ -263,7 +344,9 @@
       const data = cache.typing;
       const champGrid = document.getElementById("championsGrid");
       const pills = document.getElementById("subPills");
+      const tveGrpSel = document.getElementById("tveGroupSelect");
       const sel = document.getElementById("scopeSelect");
+      if (tveGrpSel) tveGrpSel.classList.add("hidden");
       const wrap = document.getElementById("tableWrap");
       const updated = document.getElementById("updatedAt");
 
@@ -336,26 +419,64 @@
       const data = cache[ui.system];
       const champGrid = document.getElementById("championsGrid");
       const pills = document.getElementById("subPills");
+      const tveGrpSel = document.getElementById("tveGroupSelect");
       const sel = document.getElementById("scopeSelect");
       const wrap = document.getElementById("tableWrap");
       const updated = document.getElementById("updatedAt");
+      const isTve = ui.system === "tve";
 
       updated.textContent = data && data.updatedAt ? "最後更新：" + data.updatedAt : "";
-      document.getElementById("ruleHint").textContent = "📌 學生完成考卷交卷後系統自動寫入試算表，每人同科取個人最高分顯示前 10 名。";
+      document.getElementById("ruleHint").textContent = isTve
+        ? "📌 統測排行榜已依群（類）別明確標示【群別】專業一/二與【共同科目】數學(A/B/C)，交卷後自動更新。"
+        : "📌 學生完成考卷交卷後系統自動寫入試算表，每人同科取個人最高分顯示前 10 名。";
 
-      const subjects = (data && data.subjects) || [];
-      const exams = (data && data.exams) || [];
+      const rawSubjects = (data && data.subjects) || [];
+      const rawExams = (data && data.exams) || [];
+      const subMap = {};
+      rawSubjects.forEach(s => { subMap[s.subject] = s; });
 
-      if (!subjects.length) {
+      // 統測專屬：顯示「群（類）別」篩選選單
+      if (tveGrpSel) {
+        if (isTve) {
+          tveGrpSel.classList.remove("hidden");
+          tveGrpSel.innerHTML = '<option value="all">全部群（類）別</option>' +
+            TVE_CATALOG.map(c => `<option value="${escapeHtml(c.group)}">${c.code} ${escapeHtml(c.group)}${c.code === "00" ? "（國英數A/B/C）" : "（專一/專二）"}</option>`).join("");
+          tveGrpSel.value = ui.tveGroup;
+        } else {
+          tveGrpSel.classList.add("hidden");
+        }
+      }
+
+      let displaySubjects = rawSubjects;
+      if (isTve) {
+        if (ui.tveGroup === "all") {
+          displaySubjects = rawSubjects;
+        } else {
+          const cat = TVE_CATALOG.find(c => c.group === ui.tveGroup);
+          displaySubjects = [];
+          if (cat) {
+            cat.subjects.forEach(shortSub => {
+              const full = `${cat.group} ${shortSub}`;
+              displaySubjects.push(subMap[full] || { subject: full, group: cat.group, championName: "", championScore: null, participantCount: 0 });
+            });
+          }
+        }
+      }
+
+      if (!displaySubjects.length) {
         champGrid.innerHTML = "";
       } else {
-        champGrid.innerHTML = subjects.map(s => `
-          <button type="button" class="champ-card ${ui.examView === "subject" && ui.selectedKey === s.subject ? "active" : ""}" onclick="selectExamSubject('${escapeHtml(s.subject).replace(/'/g, "\\'")}')">
-            <div class="champ-sub">${escapeHtml(s.subject)}</div>
-            <div class="champ-who">👑 ${escapeHtml(s.championName)}</div>
-            <div class="champ-score">${s.championScore} 分 <small>(${s.participantCount}人)</small></div>
-          </button>
-        `).join("");
+        champGrid.innerHTML = displaySubjects.map(s => {
+          const dispLabel = isTve ? formatTveLabel(s.subject) : s.subject;
+          const hasChamp = Boolean(s.championName);
+          return `
+            <button type="button" class="champ-card ${ui.examView === "subject" && ui.selectedKey === s.subject ? "active" : ""}" onclick="selectExamSubject('${escapeHtml(s.subject).replace(/'/g, "\\'")}')">
+              <div class="champ-sub">${escapeHtml(dispLabel)}</div>
+              <div class="champ-who">${hasChamp ? "👑 " + escapeHtml(s.championName) : "尚無人上榜"}</div>
+              <div class="champ-score">${hasChamp ? s.championScore + " 分 <small>(" + s.participantCount + "人)</small>" : "<small>等待挑戰者</small>"}</div>
+            </button>
+          `;
+        }).join("");
       }
 
       pills.innerHTML = `
@@ -363,16 +484,24 @@
         <button type="button" class="pill ${ui.examView === "exam" ? "active" : ""}" onclick="setExamView('exam')">依單份試卷看</button>
       `;
 
-      const keys = ui.examView === "subject" ? subjects.map(s => s.subject) : exams.map(e => e.exam_title);
-      sel.innerHTML = keys.length
-        ? keys.map(k => `<option value="${escapeHtml(k)}">${escapeHtml(k)}</option>`).join("")
+      const filteredExams = (isTve && ui.tveGroup !== "all")
+        ? rawExams.filter(e => e.group === ui.tveGroup)
+        : rawExams;
+
+      const items = ui.examView === "subject"
+        ? displaySubjects.map(s => ({ key: s.subject, label: isTve ? formatTveLabel(s.subject) : s.subject }))
+        : filteredExams.map(e => ({ key: e.exam_title, label: e.exam_title }));
+
+      sel.innerHTML = items.length
+        ? items.map(it => `<option value="${escapeHtml(it.key)}">${escapeHtml(it.label)}</option>`).join("")
         : '<option value="">尚無資料</option>';
 
-      if (ui.selectedKey && keys.includes(ui.selectedKey)) {
+      const validKeys = items.map(it => it.key);
+      if (ui.selectedKey && validKeys.includes(ui.selectedKey)) {
         sel.value = ui.selectedKey;
-      } else if (keys.length) {
-        ui.selectedKey = keys[0];
-        sel.value = keys[0];
+      } else if (validKeys.length) {
+        ui.selectedKey = validKeys[0];
+        sel.value = validKeys[0];
       } else {
         ui.selectedKey = "";
       }
@@ -402,6 +531,12 @@
           </tbody>
         </table>
       `;
+    }
+
+    function onTveGroupChange() {
+      ui.tveGroup = document.getElementById("tveGroupSelect").value;
+      ui.selectedKey = "";
+      renderExamBoard();
     }
 
     function setExamView(v) {
